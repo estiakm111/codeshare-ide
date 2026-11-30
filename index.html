@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#101522" />
+  <title>CodeShare IDE — Live Code Review</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark">{"</>"}</span><span>CodeShare <small>IDE</small></span></a>
+    <div class="top-actions">
+      <span id="modeBadge" class="mode-badge">Your workspace</span>
+      <button id="shareBtn" class="btn btn-primary">↗ <span>Publish & Share</span></button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <section class="projectbar">
+      <div class="project-title-wrap">
+        <label for="projectTitle">PROJECT</label>
+        <input id="projectTitle" value="My first project" maxlength="80" />
+      </div>
+      <div class="project-actions">
+        <span id="saveStatus" class="save-status">Not published</span>
+        <button id="runBtn" class="btn btn-run">▶ Run</button>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <section class="editor-panel panel">
+        <div class="panel-heading">
+          <div><span class="live-dot"></span> CODE EDITOR</div>
+          <div class="editor-tools"><span id="editorMode">Editable</span></div>
+        </div>
+        <nav class="tabs" aria-label="Code files">
+          <button class="tab active" data-tab="html"><span class="file-icon html-icon">5</span> index.html</button>
+          <button class="tab" data-tab="css"><span class="file-icon css-icon">3</span> style.css</button>
+          <button class="tab" data-tab="js"><span class="file-icon js-icon">JS</span> script.js</button>
+        </nav>
+        <div id="editor" class="editor-host"></div>
+        <div class="editor-footer"><span id="cursorInfo">HTML · Ready</span><span>CodeMirror 6</span></div>
+      </section>
+
+      <section class="preview-panel panel">
+        <div class="panel-heading preview-heading">
+          <div><span class="preview-icon">◫</span> LIVE PREVIEW</div>
+          <div class="preview-tools">
+            <span class="preview-state"><i></i> Local preview</span>
+            <button id="refreshBtn" class="icon-btn" title="Refresh preview">⟳</button>
+          </div>
+        </div>
+        <div class="preview-toolbar"><span>↗ &nbsp; Your output appears here</span><span class="viewport-label">RESPONSIVE VIEW</span></div>
+        <iframe id="preview" title="Live code output" sandbox="allow-scripts"></iframe>
+        <div class="preview-footer"><span>Preview runs in an isolated frame</span><span id="previewSize">Ready</span></div>
+      </section>
+    </section>
+
+    <section class="bottom-bar">
+      <div class="hint"><span class="hint-icon">ⓘ</span><span id="bottomMessage">Write HTML, CSS and JavaScript, then press Run.</span></div>
+      <div class="bottom-actions">
+        <button id="resetBtn" class="btn btn-quiet">↺ Reset</button>
+        <button id="copyBtn" class="btn btn-quiet">▣ Copy code</button>
+      </div>
+    </section>
+
+    <section id="sharePanel" class="share-panel hidden">
+      <div class="share-panel-head"><div><strong>Project link is ready</strong><p>Send this link to your mentor on WhatsApp.</p></div><button id="closeShare" class="icon-btn" aria-label="Close">×</button></div>
+      <div class="share-link-row"><input id="shareUrl" readonly /><button id="copyLinkBtn" class="btn btn-primary">Copy link</button></div>
+      <p class="share-note">Your mentor can view the code and live output. The shared review link is read-only.</p>
+      <a id="whatsappLink" class="whatsapp-link" target="_blank" rel="noopener">Open WhatsApp ↗</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">Made for learning · CodeShare IDE <span>HTML&nbsp; / &nbsp;CSS&nbsp; / &nbsp;JavaScript</span></footer>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
