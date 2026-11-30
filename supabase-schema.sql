@@ -87,3 +87,129 @@ $$;
 
 revoke all on function public.save_project(uuid, text, text, text, text, text) from public;
 grant execute on function public.save_project(uuid, text, text, text, text, text) to anon, authenticated;
+
+-- =====================================================================
+-- v2: "My Projects" manager (list / open / rename / unpublish / delete)
+-- Safe to run again. Ownership = the secret "workspace key" kept in the
+-- author's browser (it is used as the project's edit token).
+-- =====================================================================
+
+-- List every project owned by a workspace key (published AND unpublished).
+create or replace function public.list_my_projects(p_key text)
+returns table(share_id uuid, title text, published boolean, created_at timestamptz, updated_at timestamptz, size_chars integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.share_id, p.title, p.published, p.created_at, p.updated_at,
+         (length(p.html) + length(p.css) + length(p.js))::integer
+  from public.projects p
+  join public.project_secrets s on s.share_id = p.share_id
+  where p_key is not null and length(p_key) >= 20 and s.edit_token = p_key
+  order by p.updated_at desc;
+$$;
+
+-- Load a project for editing (works even when it is unpublished).
+create or replace function public.get_project_for_edit(p_share_id uuid, p_key text)
+returns table(title text, html text, css text, js text, published boolean)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.title, p.html, p.css, p.js, p.published
+  from public.projects p
+  join public.project_secrets s on s.share_id = p.share_id
+  where p.share_id = p_share_id and p_key is not null and length(p_key) >= 20 and s.edit_token = p_key;
+$$;
+
+-- Move older projects (saved with a per-project token) under one workspace key,
+-- or merge projects from another device's key.  p_items = [{"id": "...", "token": "..."}]
+create or replace function public.claim_projects(p_key text, p_items jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_item jsonb;
+  v_count integer := 0;
+begin
+  if p_key is null or length(p_key) < 20 then
+    raise exception 'Invalid workspace key';
+  end if;
+  for v_item in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    begin
+      update public.project_secrets
+      set edit_token = p_key
+      where share_id = (v_item->>'id')::uuid
+        and edit_token = (v_item->>'token')
+        and edit_token <> p_key;
+      if found then v_count := v_count + 1; end if;
+    exception when others then
+      null; -- ignore malformed ids
+    end;
+  end loop;
+  return v_count;
+end;
+$$;
+
+create or replace function public.rename_project(p_share_id uuid, p_key text, p_title text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.projects p
+  set title = left(coalesce(nullif(trim(p_title), ''), 'Untitled project'), 80), updated_at = now()
+  where p.share_id = p_share_id
+    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
+  return found;
+end;
+$$;
+
+-- Unpublish = mentor link stops working, but the code is kept. Publish = link works again.
+create or replace function public.set_project_published(p_share_id uuid, p_key text, p_published boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.projects p
+  set published = coalesce(p_published, false), updated_at = now()
+  where p.share_id = p_share_id
+    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
+  return found;
+end;
+$$;
+
+-- Permanently delete a project (its secret row is removed by ON DELETE CASCADE).
+create or replace function public.delete_project(p_share_id uuid, p_key text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from public.projects p
+  where p.share_id = p_share_id
+    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
+  return found;
+end;
+$$;
+
+revoke all on function public.list_my_projects(text) from public;
+revoke all on function public.get_project_for_edit(uuid, text) from public;
+revoke all on function public.claim_projects(text, jsonb) from public;
+revoke all on function public.rename_project(uuid, text, text) from public;
+revoke all on function public.set_project_published(uuid, text, boolean) from public;
+revoke all on function public.delete_project(uuid, text) from public;
+grant execute on function public.list_my_projects(text) to anon, authenticated;
+grant execute on function public.get_project_for_edit(uuid, text) to anon, authenticated;
+grant execute on function public.claim_projects(text, jsonb) to anon, authenticated;
+grant execute on function public.rename_project(uuid, text, text) to anon, authenticated;
+grant execute on function public.set_project_published(uuid, text, boolean) to anon, authenticated;
+grant execute on function public.delete_project(uuid, text) to anon, authenticated;

@@ -2,13 +2,39 @@
 
 A small online HTML/CSS/JavaScript playground. The author edits code, publishes it, and sends a read-only review URL to a mentor. The mentor sees code and a live preview side by side.
 
+Developed by **Md. Estiak Ahmed Oyon**.
+
 ## Included
 - CodeMirror 6 editor with HTML, CSS and JavaScript tabs
+- **Pro editor:** Tab / Shift+Tab indenting, autocomplete (Tab or Enter), auto-closing tags & brackets, multi-cursor (Ctrl+D, Alt+Click), Find/Replace (Ctrl+F), toggle comment (Ctrl+/), move/duplicate lines, separate undo history per file, font size A−/A+, word wrap, Spaces 2/4/Tabs, re-indent, Ln/Col status bar, full-screen editor, shortcuts list (⌨), quick-key bar on phones
+- **Browser-like preview:** zoom 25%–300% (buttons, Ctrl+wheel, Ctrl +/−/0), device sizes (mobile, tablet, laptop, desktop) with rotate & fit, built-in console (console.log + errors), open in new tab, full-screen preview, draggable split between editor and preview
+- Full HTML documents (`<html><head>` with `<link href="style.css">` / `<script src="script.js">`) are supported; `#anchor` links scroll inside the preview
+- Debounced Auto run (can be turned off) and automatic draft saving in the browser
+- Developer introduction section
 - Live preview in a sandboxed iframe
 - Supabase cloud storage and shareable project URLs
 - Mentor review links are read-only
 - The author can update a project from the same browser using a private edit token saved in localStorage
 - Responsive layout for desktop and mobile
+
+## My Projects (where your code is saved)
+Every time you press **Publish & Share**, the project (index.html + style.css + script.js) is saved online in your **Supabase database → table `projects`**.
+
+Open **📁 My Projects** (top right) to manage them:
+- **✎ Edit** open in the editor · **👁 View** mentor link · **🔗 Link** copy link
+- **Aa Rename**, **⧉ Duplicate**, **⇩ Download** (3 files)
+- **⏸ Unpublish / ▶ Publish** turn the mentor link off/on (code is kept)
+- **🗑 Delete** permanently (type DELETE to confirm)
+- **＋ New project** and **⇪ Import files** (load .html/.css/.js files from your computer)
+
+Ownership: each browser has a secret **workspace key** (shown at the bottom of My Projects). Copy it and use **Use key from another device** on your phone/other computer to see and edit the same projects there. Unpublished drafts are kept only in the browser.
+
+You can also see/delete rows manually in the Supabase dashboard → **Table Editor → projects** (deleting a row there also removes its secret).
+
+## Updating an existing deployment
+1. In Supabase → **SQL Editor**, paste and run the whole new `supabase-schema.sql` (safe to run again; your projects are kept).
+2. Replace `index.html`, `app.js`, `style.css`, `README.md`, `supabase-schema.sql` and add the `assets/` folder in your GitHub repo. **Keep your own `config.js`.**
+3. Vercel redeploys automatically after the GitHub commit.
 
 ## 1. Create the Supabase backend
 1. Create a free project at https://supabase.com
