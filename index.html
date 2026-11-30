@@ -1,10 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="bn">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#101522" />
-  <meta name="author" content="Md. Estiak Ahmed Oyon" />
   <title>CodeShare IDE — Live Code Review</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
@@ -13,8 +12,10 @@
     <a class="brand" href="./"><span class="brand-mark">&lt;/&gt;</span><span>CodeShare <small>IDE</small></span></a>
     <div class="top-actions">
       <span id="modeBadge" class="mode-badge">Your workspace</span>
-      <button id="projectsBtn" class="btn btn-quiet btn-projects" title="My Projects — open, edit, delete">📁 <span>My Projects</span></button>
-      <button id="shareBtn" class="btn btn-primary" title="Publish & Share (Ctrl+S)">↗ <span>Publish & Share</span></button>
+      <button id="newBtn" class="btn btn-quiet" title="Start a new project">＋ <span>New</span></button>
+      <button id="myBtn" class="btn btn-quiet" title="Manage your published projects">▤ <span>My Projects</span></button>
+      <button id="editBtn" class="btn btn-quiet hidden" title="Open this project in edit mode">✎ <span>Edit mode</span></button>
+      <button id="shareBtn" class="btn btn-primary" title="Ctrl+S">↗ <span id="shareLabel">Publish &amp; Share</span></button>
     </div>
   </header>
 
@@ -26,114 +27,98 @@
       </div>
       <div class="project-actions">
         <span id="saveStatus" class="save-status">Not published</span>
-        <label class="switch" title="Update the preview automatically while typing">
-          <input type="checkbox" id="autoRun" checked /><span class="switch-track"></span><span class="switch-label">Auto run</span>
-        </label>
-        <button id="runBtn" class="btn btn-run" title="Run (Ctrl+Enter)">▶ Run</button>
+        <button id="runBtn" class="btn btn-run" title="Ctrl+Enter">▶ Run</button>
       </div>
     </section>
 
-    <section class="workspace" id="workspace">
+    <section class="workspace">
       <!-- ============ CODE EDITOR ============ -->
-      <section class="editor-panel panel" id="editorPanel">
+      <section class="editor-panel panel">
         <div class="panel-heading">
           <div><span class="live-dot"></span> CODE EDITOR</div>
           <div class="editor-tools">
-            <span id="editorMode" class="mode-pill">Editable</span>
-            <button class="tool-btn" id="fontDown" title="Smaller font">A−</button>
-            <button class="tool-btn" id="fontUp" title="Bigger font">A+</button>
-            <button class="tool-btn" id="wrapBtn" title="Toggle word wrap (Alt+Z)">↵ Wrap</button>
-            <button class="tool-btn" id="keysBtn" title="Keyboard shortcuts">⌨</button>
-            <button class="tool-btn" id="editorFull" title="Full screen editor">⛶</button>
+            <button id="fontDown" class="icon-btn" title="Smaller text">A−</button>
+            <span id="fontSizeLabel" class="tool-label">14px</span>
+            <button id="fontUp" class="icon-btn" title="Larger text">A+</button>
+            <button id="wrapBtn" class="icon-btn txt-btn" title="Toggle word wrap">Wrap</button>
+            <span id="editorMode" class="tool-label">Editable</span>
           </div>
         </div>
-        <nav class="tabs" aria-label="Code files">
-          <button class="tab active" data-tab="html"><span class="file-icon html-icon">5</span> index.html<i class="dirty"></i></button>
-          <button class="tab" data-tab="css"><span class="file-icon css-icon">3</span> style.css<i class="dirty"></i></button>
-          <button class="tab" data-tab="js"><span class="file-icon js-icon">JS</span> script.js<i class="dirty"></i></button>
-        </nav>
-        <div id="editor" class="editor-host"></div>
-        <div class="keybar" id="keybar" aria-label="Quick keys">
-          <button data-key="tab">Tab ⇥</button><button data-ins="<">&lt;</button><button data-ins=">">&gt;</button><button data-ins="/">/</button><button data-ins="=">=</button><button data-ins='"'>"</button><button data-ins="{">{</button><button data-ins="}">}</button><button data-ins="(">(</button><button data-ins=")">)</button><button data-ins=";">;</button><button data-ins=":">:</button><button data-key="undo">↶</button><button data-key="redo">↷</button>
-        </div>
-        <div class="editor-footer">
-          <span id="cursorInfo">Ln 1, Col 1</span>
-          <span class="footer-right">
-            <button class="status-btn" id="indentBtn" title="Change indentation">Spaces: 2</button>
-            <span id="langInfo">HTML</span>
-            <span>UTF-8</span>
-          </span>
+        <div class="editor-body">
+          <aside id="explorer" class="explorer">
+            <div class="explorer-head">
+              <span>FILES</span>
+              <div class="explorer-tools">
+                <button id="newFileBtn" class="icon-btn explorer-edit" title="New file">＋</button>
+                <button id="uploadBtn" class="icon-btn explorer-edit" title="Upload files from your computer">⬆</button>
+                <button id="zipBtn" class="icon-btn" title="Download project as ZIP">⬇</button>
+              </div>
+            </div>
+            <ul id="fileList" class="file-list"></ul>
+            <div class="explorer-foot">Files are saved inside the project when you press <b>Publish</b>. Use <b>＋</b> to add, hover a file to rename / copy / delete.</div>
+            <input id="uploadInput" type="file" multiple hidden accept=".html,.htm,.css,.js,.mjs,.json,.txt,.md,.svg" />
+          </aside>
+          <div class="editor-main">
+            <nav class="tabs" aria-label="Open files">
+              <button id="explorerToggle" class="tab tab-toggle" title="Show / hide files">☰</button>
+              <div id="tabList" class="tab-list"></div>
+            </nav>
+            <div id="editor" class="editor-host"></div>
+            <div class="editor-footer"><span id="cursorInfo">HTML · Ready</span><span>Spaces: 2 · UTF-8 · CodeMirror 6</span></div>
+          </div>
         </div>
       </section>
 
-      <div class="splitter" id="splitter" title="Drag to resize · Double-click to reset" role="separator" aria-orientation="vertical"></div>
-
-      <!-- ============ LIVE PREVIEW (browser-like) ============ -->
-      <section class="preview-panel panel" id="previewPanel">
+      <!-- ============ LIVE PREVIEW ============ -->
+      <section id="previewPanel" class="preview-panel panel">
         <div class="panel-heading preview-heading">
           <div><span class="preview-icon">◫</span> LIVE PREVIEW</div>
           <div class="preview-tools">
-            <span class="preview-state"><i></i> <span id="previewState">Local preview</span></span>
+            <label class="auto-run" title="Update the preview while typing"><input id="autoRun" type="checkbox" checked /> Auto</label>
+            <span class="preview-state"><i></i> Isolated frame</span>
           </div>
         </div>
 
         <div class="browser-bar">
-          <div class="nav-group">
-            <button class="icon-btn" id="refreshBtn" title="Reload (F5 inside preview area)">⟳</button>
+          <button id="refreshBtn" class="icon-btn" title="Reload preview">⟳</button>
+          <div class="address"><span class="addr-lock">◫</span><span>preview ›</span><select id="pageSelect" title="Page to preview"></select></div>
+          <div class="zoom-group" role="group" aria-label="Zoom">
+            <button id="zoomOut" title="Zoom out (Ctrl −)">−</button>
+            <button id="zoomVal" class="zoom-val" title="Reset zoom to 100% (Ctrl 0)">100%</button>
+            <button id="zoomIn" title="Zoom in (Ctrl +)">+</button>
           </div>
-          <div class="address"><span class="lock">🔒</span><span id="addressText">preview://index.html</span></div>
-          <div class="zoom-group" title="Zoom (Ctrl + mouse wheel on preview)">
-            <button class="icon-btn" id="zoomOut" title="Zoom out (Ctrl −)">−</button>
-            <button class="zoom-value" id="zoomReset" title="Reset zoom (Ctrl 0)">100%</button>
-            <button class="icon-btn" id="zoomIn" title="Zoom in (Ctrl +)">+</button>
-          </div>
-          <button class="icon-btn" id="newTabBtn" title="Open preview in a new tab">↗</button>
-          <button class="icon-btn" id="previewFull" title="Full screen preview">⛶</button>
-        </div>
-
-        <div class="device-bar">
-          <select id="deviceSelect" aria-label="Device size">
+          <button id="fitBtn" class="icon-btn txt-btn" title="Fit to window / reset zoom">Fit</button>
+          <select id="deviceSelect" class="tb-select" title="Device size">
             <option value="responsive">Responsive</option>
-            <option value="360x740">Mobile S · 360</option>
-            <option value="390x844">iPhone · 390</option>
-            <option value="768x1024">Tablet · 768</option>
-            <option value="1024x768">iPad landscape · 1024</option>
-            <option value="1280x800">Laptop · 1280</option>
-            <option value="1440x900">Desktop · 1440</option>
-            <option value="1920x1080">Full HD · 1920</option>
+            <option value="iphone-se">iPhone SE · 375×667</option>
+            <option value="iphone14">iPhone 14 · 390×844</option>
+            <option value="pixel7">Pixel 7 · 412×915</option>
+            <option value="ipad">iPad · 768×1024</option>
+            <option value="laptop">Laptop · 1280×720</option>
+            <option value="desktop">Desktop · 1920×1080</option>
           </select>
-          <button class="tool-btn" id="rotateBtn" title="Rotate device">⟲ Rotate</button>
-          <button class="tool-btn" id="fitBtn" title="Fit device to panel">⤢ Fit</button>
-          <span class="viewport-label" id="viewportLabel">— × —</span>
+          <button id="rotateBtn" class="icon-btn" title="Rotate device" disabled>⟲</button>
+          <button id="consoleBtn" class="icon-btn txt-btn" title="Show / hide console">Console <b id="errBadge" class="err-badge hidden">0</b></button>
+          <button id="fsBtn" class="icon-btn" title="Full screen preview">⛶</button>
         </div>
 
-        <div class="preview-stage" id="previewStage">
-          <div class="frame-wrap" id="frameWrap">
-            <iframe id="preview" title="Live code output" sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe>
+        <div id="stage" class="stage">
+          <div id="frameWrap" class="frame-wrap">
+            <iframe id="preview" title="Live code output" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe>
           </div>
         </div>
 
-        <div class="console" id="consolePanel">
-          <button class="console-head" id="consoleToggle">
-            <span>▸ CONSOLE</span>
-            <span class="console-counts"><b id="errCount" class="err-badge hidden">0</b><b id="logCount" class="log-badge">0</b></span>
-          </button>
-          <div class="console-body hidden" id="consoleBody">
-            <div class="console-actions"><button class="tool-btn" id="clearConsole">Clear</button></div>
-            <div class="console-log" id="consoleLog"><div class="console-empty">console.log() output will appear here.</div></div>
-          </div>
+        <div id="consolePanel" class="console hidden">
+          <div class="console-head"><span>CONSOLE</span><button id="clearConsole" class="icon-btn txt-btn">Clear</button></div>
+          <div id="consoleBody" class="console-body"></div>
         </div>
-
-        <div class="preview-footer"><span>Preview runs in an isolated frame</span><span id="previewSize">Ready</span></div>
+        <div class="preview-footer"><span>Ctrl + scroll / Ctrl + + − 0 to zoom</span><span id="previewSize">Ready</span></div>
       </section>
     </section>
 
     <section class="bottom-bar">
       <div class="hint"><span class="hint-icon">ⓘ</span><span id="bottomMessage">Write HTML, CSS and JavaScript, then press Run.</span></div>
       <div class="bottom-actions">
-        <button id="importBtn" class="btn btn-quiet" title="Load .html / .css / .js files from your computer">⇪ Import files</button>
-        <button id="downloadBtn" class="btn btn-quiet" title="Download index.html, style.css and script.js">⇩ Download</button>
-        <button id="formatBtn" class="btn btn-quiet" title="Re-indent current file">⇆ Re-indent</button>
         <button id="resetBtn" class="btn btn-quiet">↺ Reset</button>
         <button id="copyBtn" class="btn btn-quiet">▣ Copy code</button>
       </div>
@@ -142,84 +127,43 @@
     <section id="sharePanel" class="share-panel hidden">
       <div class="share-panel-head"><div><strong>Project link is ready</strong><p>Send this link to your mentor on WhatsApp.</p></div><button id="closeShare" class="icon-btn" aria-label="Close">×</button></div>
       <div class="share-link-row"><input id="shareUrl" readonly /><button id="copyLinkBtn" class="btn btn-primary">Copy link</button></div>
-      <p class="share-note">Your mentor can view the code and live output. The shared review link is read-only.</p>
+      <p class="share-note">Your mentor can view the code and live output. The shared review link is read-only. Manage, edit or delete your projects any time from <b>My Projects</b>.</p>
       <a id="whatsappLink" class="whatsapp-link" target="_blank" rel="noopener">Open WhatsApp ↗</a>
     </section>
 
     <!-- ============ DEVELOPER INTRODUCTION ============ -->
-    <section class="developer" aria-labelledby="devName">
-      <div class="dev-photo-wrap">
-        <img src="./assets/developer.jpg" alt="Md. Estiak Ahmed Oyon" class="dev-photo" width="180" height="180" loading="lazy" />
+    <section id="about" class="dev-card" aria-label="Developer introduction">
+      <div class="dev-photo">
+        <img src="./assets/developer.jpg" alt="Md. Estiak Ahmed Oyon"
+             onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />
+        <span class="dev-fallback" style="display:none">EO</span>
       </div>
       <div class="dev-info">
-        <span class="dev-kicker">MEET THE DEVELOPER</span>
-        <h2 id="devName">Md. Estiak Ahmed Oyon</h2>
-        <p class="dev-role">Web Developer · Creator of CodeShare IDE</p>
-        <p class="dev-bio">I built CodeShare IDE so learners can write HTML, CSS and JavaScript in the browser, see the result instantly, and share a read-only review link with their mentor in one click.</p>
-        <div class="dev-tags"><span>HTML</span><span>CSS</span><span>JavaScript</span><span>Supabase</span><span>Vercel</span></div>
+        <span class="dev-label">DEVELOPER</span>
+        <h2>Md. Estiak Ahmed Oyon</h2>
+        <p>Developer of CodeShare IDE — a place to write HTML, CSS &amp; JavaScript and share it for live review.</p>
       </div>
     </section>
   </main>
 
-  <input type="file" id="importInput" accept=".html,.htm,.css,.js,.mjs,.txt" multiple hidden />
-
-  <!-- ============ MY PROJECTS (file manager) ============ -->
-  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
-  <aside class="drawer" id="projectsDrawer" aria-labelledby="drawerTitle" aria-hidden="true">
-    <div class="drawer-head">
-      <div>
-        <strong id="drawerTitle">📁 My Projects</strong>
-        <p>Saved online in your Supabase database. Each project = index.html + style.css + script.js.</p>
+  <!-- ============ MY PROJECTS ============ -->
+  <div id="dashModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dashTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div><strong id="dashTitle">My Projects</strong><p>Projects published from this browser. Open to edit, copy the review link, unpublish or delete.</p></div>
+        <button id="dashClose" class="icon-btn" aria-label="Close">×</button>
       </div>
-      <button class="icon-btn" id="closeDrawer" aria-label="Close">×</button>
-    </div>
-    <div class="drawer-actions">
-      <button class="btn btn-primary" id="newProjectBtn">＋ New project</button>
-      <button class="btn btn-quiet" id="drawerImportBtn">⇪ Import files</button>
-      <button class="icon-btn" id="refreshProjects" title="Refresh list">⟳</button>
-    </div>
-    <input type="search" id="projectSearch" class="drawer-search" placeholder="Search projects…" />
-    <div class="drawer-status" id="drawerStatus"></div>
-    <div class="project-list" id="projectList"></div>
-    <div class="drawer-foot">
-      <div class="key-row">
-        <div>
-          <span class="key-label">WORKSPACE KEY</span>
-          <code id="keyText">••••••••</code>
-        </div>
-        <button class="tool-btn" id="toggleKey">Show</button>
-        <button class="tool-btn" id="copyKey">Copy</button>
+      <div id="dashList" class="dash-list">Loading…</div>
+      <div class="modal-foot">
+        <label for="importInput">Edit from another device? Paste a private edit link:</label>
+        <div class="share-link-row"><input id="importInput" placeholder="https://…/?p=…&edit=1#key=…" /><button id="importBtn" class="btn btn-quiet">Add</button></div>
+        <p class="share-note">Stored on the server (Supabase, <code>projects</code> table via secure functions). The edit key stays in this browser — use “Private edit link” to back it up.</p>
       </div>
-      <p class="key-note">This secret key proves the projects are yours. Save it somewhere safe. To see these projects on another phone or computer, open My Projects there and press <b>Use key from another device</b>.</p>
-      <button class="tool-btn" id="useKeyBtn">⇄ Use key from another device</button>
     </div>
-  </aside>
-
-  <!-- Keyboard shortcuts dialog -->
-  <dialog id="keysDialog" class="keys-dialog">
-    <div class="keys-head"><strong>Keyboard shortcuts</strong><button class="icon-btn" id="closeKeys" aria-label="Close">×</button></div>
-    <div class="keys-grid">
-      <kbd>Tab</kbd><span>Indent / insert spaces</span>
-      <kbd>Shift + Tab</kbd><span>Outdent</span>
-      <kbd>Ctrl + Enter</kbd><span>Run preview</span>
-      <kbd>Ctrl + S</kbd><span>Publish & Share</span>
-      <kbd>Ctrl + /</kbd><span>Toggle comment</span>
-      <kbd>Ctrl + F</kbd><span>Find / Replace</span>
-      <kbd>Ctrl + D</kbd><span>Select next match (multi-cursor)</span>
-      <kbd>Alt + Click</kbd><span>Add cursor</span>
-      <kbd>Alt + ↑ / ↓</kbd><span>Move line up / down</span>
-      <kbd>Shift + Alt + ↓</kbd><span>Duplicate line</span>
-      <kbd>Ctrl + Shift + K</kbd><span>Delete line</span>
-      <kbd>Ctrl + ]  /  [</kbd><span>Indent / outdent line</span>
-      <kbd>Ctrl + Space</kbd><span>Autocomplete</span>
-      <kbd>Alt + Z</kbd><span>Toggle word wrap</span>
-      <kbd>Alt + 1 / 2 / 3</kbd><span>Switch HTML / CSS / JS</span>
-      <kbd>Ctrl + Wheel</kbd><span>Zoom preview (over preview)</span>
-    </div>
-  </dialog>
+  </div>
 
   <footer class="site-footer">
-    <span>Made for learning · CodeShare IDE · Developed by <strong>Md. Estiak Ahmed Oyon</strong></span>
+    <span class="foot-credit">Made for learning · CodeShare IDE · Developed by <b>Md. Estiak Ahmed Oyon</b></span>
     <span>HTML&nbsp; / &nbsp;CSS&nbsp; / &nbsp;JavaScript</span>
   </footer>
   <script type="module" src="./app.js"></script>

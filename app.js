@@ -1,45 +1,66 @@
-// CodeShare IDE — app.js
-// Developer: Md. Estiak Ahmed Oyon
-//
-// All CodeMirror packages are pinned to the SAME shared core versions (?deps=...)
-// so esm.sh never loads two copies of @codemirror/state or @codemirror/view
-// (two copies cause "Unrecognized extension value" errors).
-import { EditorView, basicSetup } from "https://esm.sh/codemirror@6.0.1?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@codemirror/commands@6.7.1,@codemirror/autocomplete@6.18.1,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { EditorState, Compartment, Prec, EditorSelection } from "https://esm.sh/@codemirror/state@6.4.1";
-import { keymap } from "https://esm.sh/@codemirror/view@6.34.1?deps=@codemirror/state@6.4.1";
-import { indentUnit } from "https://esm.sh/@codemirror/language@6.10.3?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { indentMore, indentLess, indentSelection, undo, redo } from "https://esm.sh/@codemirror/commands@6.7.1?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { acceptCompletion } from "https://esm.sh/@codemirror/autocomplete@6.18.1?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { html } from "https://esm.sh/@codemirror/lang-html@6.4.9?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@codemirror/autocomplete@6.18.1,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { css } from "https://esm.sh/@codemirror/lang-css@6.3.0?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@codemirror/autocomplete@6.18.1,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { javascript } from "https://esm.sh/@codemirror/lang-javascript@6.2.2?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@codemirror/autocomplete@6.18.1,@lezer/common@1.2.3,@lezer/highlight@1.2.1";
-import { oneDark } from "https://esm.sh/@codemirror/theme-one-dark@6.1.2?deps=@codemirror/state@6.4.1,@codemirror/view@6.34.1,@codemirror/language@6.10.3,@lezer/highlight@1.2.1";
+import { EditorView, basicSetup } from "https://esm.sh/codemirror@6";
+import { EditorState, Compartment, Prec } from "https://esm.sh/@codemirror/state@6";
+import { keymap } from "https://esm.sh/@codemirror/view@6";
+import { indentWithTab } from "https://esm.sh/@codemirror/commands@6";
+import { indentUnit } from "https://esm.sh/@codemirror/language@6";
+import { html } from "https://esm.sh/@codemirror/lang-html@6";
+import { css } from "https://esm.sh/@codemirror/lang-css@6";
+import { javascript } from "https://esm.sh/@codemirror/lang-javascript@6";
+import { oneDark } from "https://esm.sh/@codemirror/theme-one-dark@6";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
+/* =====================================================================
+   Basics
+   ===================================================================== */
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const requestedProject = params.get("p");
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
+const ALLOWED_EXT = /\.(html?|css|m?js|json|txt|md|svg)$/i;
+const MAX_FILE_BYTES = 500 * 1024;
+const MAX_FILES = 50;
 const configured = SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
 const supabase = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-/* ---------- safe localStorage helpers ---------- */
 const store = {
-  get(k, fallback = null) { try { const v = localStorage.getItem(k); return v === null ? fallback : v; } catch { return fallback; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-  del(k) { try { localStorage.removeItem(k); } catch {} },
-  json(k, fallback = null) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
 };
+const REG_KEY = "codeshare-registry-v2";
+const DRAFT_KEY = "codeshare-draft-v2";
+const FONT_KEY = "codeshare-font-size";
+const WRAP_KEY = "codeshare-wrap";
 
-const starter = {
-  html: `<main class="card">
-  <span class="tag">MY FIRST PROJECT</span>
-  <h1>Hello, mentor! 👋</h1>
-  <p>I built this page with HTML, CSS and JavaScript.</p>
-  <button id="helloBtn">Click me</button>
-  <p id="message" class="message">Your output appears here.</p>
-</main>`,
-  css: `* { box-sizing: border-box; }
+const starterFiles = () => [
+  {
+    name: "index.html",
+    content: `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My First Project</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <span class="tag">MY FIRST PROJECT</span>
+    <h1>Hello, mentor! 👋</h1>
+    <p>I built this page with HTML, CSS and JavaScript.</p>
+    <button id="helloBtn">Click me</button>
+    <p id="message" class="message">Your output appears here.</p>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
+`
+  },
+  {
+    name: "style.css",
+    content: `* { box-sizing: border-box; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -61,100 +82,194 @@ body {
 h1 { margin: 15px 0 10px; }
 p { color: #64708a; line-height: 1.6; }
 button { border: 0; border-radius: 9px; padding: 12px 20px; background: #526fe8; color: white; cursor: pointer; }
-.message { margin-bottom: 0; }`,
-  js: `document.querySelector("#helloBtn").addEventListener("click", () => {
+.message { margin-bottom: 0; }
+`
+  },
+  {
+    name: "script.js",
+    content: `document.querySelector("#helloBtn").addEventListener("click", () => {
   document.querySelector("#message").textContent =
     "Great! Your JavaScript is working.";
-  console.log("Button clicked!");
-});`
-};
-
-/* ---------- app state ---------- */
-const TABS = ["html", "css", "js"];
-let code = { ...starter };
-let activeTab = "html";
-let view = null;
-const states = {};
-// crypto.randomUUID exists only on https/localhost — fall back for plain http.
-const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
-  : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
-
-// One secret "workspace key" per browser = owner of all projects created here.
-// (Older projects used one token per project; they are moved under this key automatically.)
-let workspaceKey = store.get("codeshare-workspace-key");
-if (!workspaceKey || workspaceKey.length < 20) { workspaceKey = uuid(); store.set("codeshare-workspace-key", workspaceKey); }
-const tokenFor = (id) => store.get(`codeshare-token-${id}`) || workspaceKey;
-
-let projectId = requestedProject;
-let editToken = projectId ? tokenFor(projectId) : null;
-let readOnly = Boolean(requestedProject && params.get("edit") !== "1");
-let isPublished = false;
-let isPrivate = false; // project exists but is unpublished
-const dirty = new Set();
-
-const settings = {
-  font: Number(store.get("cs-font", 13)) || 13,
-  wrap: store.get("cs-wrap", "1") === "1",
-  indent: Number(store.get("cs-indent", 0)) || 0,
-  autoRun: store.get("cs-autorun", "1") === "1"
-};
-const INDENTS = [
-  { label: "Spaces: 2", unit: "  ", size: 2 },
-  { label: "Spaces: 4", unit: "    ", size: 4 },
-  { label: "Tabs", unit: "\t", size: 4 }
+  console.log("Button clicked");
+});
+`
+  }
 ];
 
-const modeBadge = $("modeBadge");
-const editorMode = $("editorMode");
-const saveStatus = $("saveStatus");
+/* =====================================================================
+   State
+   ===================================================================== */
+let files = [];                 // [{name, content}]
+let openTabs = [];              // file names shown as tabs
+let active = null;              // active file name
+const states = new Map();       // name -> EditorState (keeps undo history + cursor)
+let view = null;
+let previewPage = null;
+let dirty = false;
+let isPublished = false;
+
+const requested = params.get("p");
+let projectId = requested && UUID_RE.test(requested) ? requested : null;
+
+// A private edit link (…#key=TOKEN) adds the token to this browser.
+const hashKey = hashParams.get("key");
+if (projectId && hashKey && hashKey.length >= 20) {
+  rememberProject(projectId, hashKey, "Imported project");
+  history.replaceState(null, "", `${location.pathname}?p=${projectId}&edit=1`);
+  params.set("edit", "1");
+}
+let editToken = projectId ? getToken(projectId) : null;
+let readOnly = Boolean(requested && !(params.get("edit") === "1" && editToken));
+
 const titleInput = $("projectTitle");
+const saveStatus = $("saveStatus");
 const editorHost = $("editor");
 
-function setMessage(message) { $("bottomMessage").textContent = message; }
-function languageFor(tab) { return tab === "html" ? html() : tab === "css" ? css() : javascript(); }
-const LANG_NAMES = { html: "HTML", css: "CSS", js: "JavaScript" };
+const wrapComp = new Compartment();
+const fontComp = new Compartment();
+let fontSize = Math.min(24, Math.max(10, parseInt(store.get(FONT_KEY) || "14", 10) || 14));
+let wordWrap = store.get(WRAP_KEY) === "1";
 
-/* =========================================================
-   CODE EDITOR
-   ========================================================= */
-const roC = new Compartment(), wrapC = new Compartment(), indentC = new Compartment();
-const roExt = () => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
-const wrapExt = () => (settings.wrap ? EditorView.lineWrapping : []);
-const indentExt = () => { const i = INDENTS[settings.indent]; return [indentUnit.of(i.unit), EditorState.tabSize.of(i.size)]; };
-
-// Tab: accept autocomplete → indent selected lines → otherwise insert indentation at every cursor.
-function tabKey(v) {
-  if (acceptCompletion(v)) return true;
-  if (v.state.readOnly) return false;
-  if (v.state.selection.ranges.some((r) => !r.empty)) return indentMore(v);
-  v.dispatch(v.state.replaceSelection(v.state.facet(indentUnit)), { scrollIntoView: true, userEvent: "input" });
-  return true;
+/* =====================================================================
+   Local registry of projects published from this browser
+   ===================================================================== */
+function readRegistry() {
+  let r = {};
+  try { r = JSON.parse(store.get(REG_KEY) || "{}") || {}; } catch { r = {}; }
+  try {
+    const prefix = "codeshare-token-"; // v1 tokens
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) {
+        const id = k.slice(prefix.length);
+        if (UUID_RE.test(id) && !r[id]) r[id] = { token: localStorage.getItem(k), title: "Untitled project" };
+      }
+    }
+  } catch { /* ignore */ }
+  return r;
 }
+function writeRegistry(r) { store.set(REG_KEY, JSON.stringify(r)); }
+function rememberProject(id, token, title) {
+  const r = readRegistry();
+  r[id] = { token, title: title || r[id]?.title || "Untitled project" };
+  writeRegistry(r);
+}
+function forgetProject(id) {
+  const r = readRegistry();
+  delete r[id];
+  writeRegistry(r);
+  store.del(`codeshare-token-${id}`);
+}
+function getToken(id) { return readRegistry()[id]?.token || null; }
 
-const customKeys = Prec.highest(keymap.of([
-  { key: "Tab", run: tabKey, shift: indentLess },
-  { key: "Mod-Enter", run: () => { runNow(true); return true; } },
-  { key: "Mod-s", run: () => { if (!readOnly) publishProject(); return true; }, preventDefault: true },
-  { key: "Alt-z", run: () => { toggleWrap(); return true; } }
-]));
+/* =====================================================================
+   Small helpers
+   ===================================================================== */
+function setMessage(msg) { $("bottomMessage").textContent = msg; }
+function setSaveStatus(text) { saveStatus.textContent = text; }
+const isHtml = (n) => /\.html?$/i.test(n);
+const isCss = (n) => /\.css$/i.test(n);
+const extOf = (n) => (n.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+const getFile = (n) => files.find((f) => f.name === n);
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function createState(tab, doc) {
+function sortedFiles() {
+  return [...files].sort((a, b) => {
+    if (a.name === "index.html") return -1;
+    if (b.name === "index.html") return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+function iconFor(name) {
+  if (isHtml(name)) return ["html-icon", "5"];
+  if (isCss(name)) return ["css-icon", "3"];
+  if (/\.m?js$/i.test(name)) return ["js-icon", "JS"];
+  if (/\.json$/i.test(name)) return ["js-icon", "{}"];
+  return ["oth-icon", "•"];
+}
+function langFor(name) {
+  const e = extOf(name);
+  if (e === ".html" || e === ".htm" || e === ".svg") return html();
+  if (e === ".css") return css();
+  if (e === ".js" || e === ".mjs" || e === ".json") return javascript();
+  return [];
+}
+function langLabel(name) {
+  const e = extOf(name);
+  return { ".html": "HTML", ".htm": "HTML", ".svg": "SVG", ".css": "CSS", ".js": "JavaScript", ".mjs": "JavaScript", ".json": "JSON", ".md": "Markdown", ".txt": "Text" }[e] || "Text";
+}
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+function friendlyError(error) {
+  const msg = error?.message || String(error);
+  if (error?.code === "PGRST202" || /schema cache|could not find the function/i.test(msg)) {
+    return "The database is not updated yet. Run the full supabase-schema.sql again in Supabase → SQL Editor.";
+  }
+  return msg;
+}
+function markDirty() {
+  dirty = true;
+  setSaveStatus(projectId && isPublished ? "Unsaved changes" : "Not published");
+  scheduleDraft();
+}
+let draftTimer;
+function scheduleDraft() {
+  if (projectId || readOnly) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => store.set(DRAFT_KEY, JSON.stringify({ title: titleInput.value, files })), 600);
+}
+window.addEventListener("beforeunload", (e) => {
+  if (dirty && !readOnly) { e.preventDefault(); e.returnValue = ""; }
+});
+
+/* =====================================================================
+   Editor
+   ===================================================================== */
+const wrapExt = () => (wordWrap ? EditorView.lineWrapping : []);
+const fontExt = () => EditorView.theme({ "&": { fontSize: fontSize + "px" } });
+
+function makeState(file) {
   return EditorState.create({
-    doc,
+    doc: file.content,
     extensions: [
-      customKeys,
       basicSetup,
       oneDark,
-      languageFor(tab),
-      roC.of(roExt()),
-      wrapC.of(wrapExt()),
-      indentC.of(indentExt()),
+      langFor(file.name),
+      indentUnit.of("  "),
+      EditorState.tabSize.of(2),
+      Prec.high(keymap.of([
+        { key: "Mod-Enter", run: () => { runNow(); return true; } },
+        { key: "Mod-s", run: () => { if (!readOnly) publishProject(); return true; } }
+      ])),
+      keymap.of([indentWithTab]),
+      wrapComp.of(wrapExt()),
+      fontComp.of(fontExt()),
+      EditorState.readOnly.of(readOnly),
+      EditorView.editable.of(!readOnly),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !readOnly) {
-          code[activeTab] = u.state.doc.toString();
-          markDirty(activeTab);
-          scheduleRun();
-          scheduleDraft();
+          const f = getFile(active);
+          if (f) f.content = u.state.doc.toString();
+          markDirty();
+          schedulePreview();
         }
         if (u.docChanged || u.selectionSet) updateCursorInfo(u.state);
       })
@@ -162,871 +277,786 @@ function createState(tab, doc) {
   });
 }
 
-function buildStates() { TABS.forEach((t) => (states[t] = createState(t, code[t] ?? ""))); }
-
-function initEditor() {
-  buildStates();
-  view = new EditorView({ state: states[activeTab], parent: editorHost });
-  applyFont();
-  updateCursorInfo(view.state);
-}
-
-function reconfigureAll(compartment, ext) {
-  TABS.forEach((t) => {
-    if (t === activeTab) return;
-    states[t] = states[t].update({ effects: compartment.reconfigure(ext) }).state;
-  });
-  view.dispatch({ effects: compartment.reconfigure(ext) });
-}
-
-function switchTab(tab, focus = true) {
-  if (!view || tab === activeTab) return;
-  states[activeTab] = view.state;
-  activeTab = tab;
-  view.setState(states[tab]); // keeps undo history, cursor & scroll per file
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  $("langInfo").textContent = LANG_NAMES[tab];
-  updateCursorInfo(view.state);
-  if (focus && !readOnly) view.focus();
-}
-document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-
-function loadCode(newCode) {
-  code = { html: newCode.html ?? "", css: newCode.css ?? "", js: newCode.js ?? "" };
-  buildStates();
-  if (view) view.setState(states[activeTab]);
-  updateCursorInfo(view.state);
-}
-
 function updateCursorInfo(state) {
-  const main = state.selection.main;
-  const line = state.doc.lineAt(main.head);
-  const sel = state.selection.ranges.reduce((n, r) => n + (r.to - r.from), 0);
-  const cursors = state.selection.ranges.length;
-  let text = `Ln ${line.number}, Col ${main.head - line.from + 1}`;
-  if (sel) text += ` (${sel} selected)`;
-  if (cursors > 1) text += ` · ${cursors} cursors`;
-  if (readOnly) text += " · Read only";
-  $("cursorInfo").textContent = text;
+  const st = state || view.state;
+  const sel = st.selection.main;
+  const line = st.doc.lineAt(sel.head);
+  let text = `Ln ${line.number}, Col ${sel.head - line.from + 1}`;
+  if (!sel.empty) text += ` (${Math.abs(sel.to - sel.from)} selected)`;
+  $("cursorInfo").textContent = `${langLabel(active || "")} · ${readOnly ? "Read only · " : ""}${text}`;
 }
 
-function markDirty(tab) {
-  if (!isPublished) return;
-  dirty.add(tab);
-  document.querySelector(`.tab[data-tab="${tab}"]`)?.classList.add("is-dirty");
-  saveStatus.textContent = "Unsaved changes";
-}
-function clearDirty() {
-  dirty.clear();
-  document.querySelectorAll(".tab").forEach((b) => b.classList.remove("is-dirty"));
-}
-
-/* ----- editor toolbar ----- */
-function applyFont() {
-  editorHost.style.setProperty("--editor-font", settings.font + "px");
-  view?.requestMeasure();
-}
-function changeFont(d) {
-  settings.font = Math.min(24, Math.max(10, settings.font + d));
-  store.set("cs-font", settings.font);
-  applyFont();
-  setMessage(`Editor font size: ${settings.font}px`);
-}
-function toggleWrap() {
-  settings.wrap = !settings.wrap;
-  store.set("cs-wrap", settings.wrap ? "1" : "0");
-  $("wrapBtn").classList.toggle("on", settings.wrap);
-  reconfigureAll(wrapC, wrapExt());
-  setMessage(`Word wrap ${settings.wrap ? "on" : "off"}.`);
-}
-function cycleIndent() {
-  settings.indent = (settings.indent + 1) % INDENTS.length;
-  store.set("cs-indent", settings.indent);
-  $("indentBtn").textContent = INDENTS[settings.indent].label;
-  reconfigureAll(indentC, indentExt());
-  setMessage(`Tab key now inserts ${INDENTS[settings.indent].label.toLowerCase()}.`);
-}
-function reindent() {
-  if (readOnly || !view) return;
-  const before = view.state.selection;
-  view.dispatch({ selection: EditorSelection.single(0, view.state.doc.length) });
-  indentSelection(view);
-  const len = view.state.doc.length;
-  view.dispatch({ selection: EditorSelection.create(before.ranges.map((r) => EditorSelection.range(Math.min(r.anchor, len), Math.min(r.head, len)))) });
-  view.focus();
-  setMessage(`${LANG_NAMES[activeTab]} re-indented.`);
-}
-$("fontUp").addEventListener("click", () => changeFont(1));
-$("fontDown").addEventListener("click", () => changeFont(-1));
-$("wrapBtn").addEventListener("click", toggleWrap);
-$("indentBtn").addEventListener("click", cycleIndent);
-$("formatBtn").addEventListener("click", reindent);
-$("wrapBtn").classList.toggle("on", settings.wrap);
-$("indentBtn").textContent = INDENTS[settings.indent].label;
-
-// Shortcuts dialog
-$("keysBtn").addEventListener("click", () => $("keysDialog").showModal());
-$("closeKeys").addEventListener("click", () => $("keysDialog").close());
-$("keysDialog").addEventListener("click", (e) => { if (e.target === $("keysDialog")) $("keysDialog").close(); });
-
-// Touch quick-key bar (phones have no Tab key)
-$("keybar").addEventListener("mousedown", (e) => e.preventDefault());
-$("keybar").addEventListener("click", (e) => {
-  const b = e.target.closest("button");
-  if (!b || !view || readOnly) return;
-  if (b.dataset.key === "tab") tabKey(view);
-  else if (b.dataset.key === "undo") undo(view);
-  else if (b.dataset.key === "redo") redo(view);
-  else if (b.dataset.ins) view.dispatch(view.state.replaceSelection(b.dataset.ins), { scrollIntoView: true, userEvent: "input" });
-  view.focus();
-});
-
-/* ----- full screen helper (with fallback for iOS) ----- */
-function toggleFull(panel) {
-  if (document.fullscreenElement) { document.exitFullscreen(); return; }
-  if (panel.classList.contains("pseudo-full")) { panel.classList.remove("pseudo-full"); document.body.classList.remove("no-scroll"); layoutFrame(); return; }
-  if (panel.requestFullscreen) panel.requestFullscreen().catch(() => pseudoFull(panel));
-  else pseudoFull(panel);
-}
-function pseudoFull(panel) { panel.classList.add("pseudo-full"); document.body.classList.add("no-scroll"); layoutFrame(); }
-$("editorFull").addEventListener("click", () => toggleFull($("editorPanel")));
-$("previewFull").addEventListener("click", () => toggleFull($("previewPanel")));
-document.addEventListener("fullscreenchange", () => { setTimeout(layoutFrame, 50); view?.requestMeasure(); });
-
-/* ----- resizable split ----- */
-(function initSplitter() {
-  const ws = $("workspace"), sp = $("splitter");
-  const saved = Number(store.get("cs-split", 50));
-  ws.style.setProperty("--left", saved + "%");
-  let dragging = false;
-  sp.addEventListener("pointerdown", (e) => { dragging = true; sp.setPointerCapture(e.pointerId); document.body.classList.add("dragging"); });
-  sp.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    const r = ws.getBoundingClientRect();
-    const pct = Math.min(75, Math.max(25, ((e.clientX - r.left) / r.width) * 100));
-    ws.style.setProperty("--left", pct.toFixed(1) + "%");
-  });
-  const end = () => {
-    if (!dragging) return;
-    dragging = false; document.body.classList.remove("dragging");
-    store.set("cs-split", parseFloat(ws.style.getPropertyValue("--left")) || 50);
-    layoutFrame();
-  };
-  sp.addEventListener("pointerup", end);
-  sp.addEventListener("pointercancel", end);
-  sp.addEventListener("dblclick", () => { ws.style.setProperty("--left", "50%"); store.set("cs-split", 50); layoutFrame(); });
-})();
-
-/* =========================================================
-   LIVE PREVIEW  (browser-like)
-   ========================================================= */
-const frame = $("preview"), stage = $("previewStage"), wrap = $("frameWrap");
-const ZOOM_STEPS = [25, 30, 50, 67, 80, 90, 100, 110, 120, 133, 150, 170, 200, 240, 300];
-const preview = {
-  zoom: 100,
-  device: store.get("cs-device", "responsive"),
-  rotated: false,
-  scroll: 0,
-  token: Math.random().toString(36).slice(2)
-};
-
-// Script injected into every preview: console capture, error capture,
-// #anchor links, scroll memory and Ctrl+wheel / Ctrl +/- zoom forwarding.
-function helperScript(scrollY) {
-  return `<script>(function(){var T=${JSON.stringify(preview.token)};
-function send(t,a){try{parent.postMessage({__cs:T,type:t,args:a},"*")}catch(e){}}
-function fmt(v){try{if(v instanceof Error)return v.name+": "+v.message;if(v&&typeof v==="object"){if(v.nodeType===1)return"<"+v.tagName.toLowerCase()+(v.id?"#"+v.id:"")+(v.className&&typeof v.className==="string"?"."+v.className.trim().split(/\\s+/).join("."):"")+">";return JSON.stringify(v)}if(typeof v==="function")return"ƒ "+(v.name||"anonymous")+"()";return String(v)}catch(e){return String(v)}}
-["log","info","warn","error","debug"].forEach(function(m){var o=console[m];console[m]=function(){send(m,[].slice.call(arguments).map(fmt));if(o)o.apply(console,arguments)}});
-window.addEventListener("error",function(e){send("error",[(e.message||"Error")+(e.lineno?"  (line "+e.lineno+")":"")])});
-window.addEventListener("unhandledrejection",function(e){send("error",["Uncaught (in promise) "+fmt(e.reason)])});
-document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href^="#"]');if(!a)return;e.preventDefault();var id=decodeURIComponent(a.getAttribute("href").slice(1));if(!id){window.scrollTo({top:0,behavior:"smooth"});return}var t=document.getElementById(id)||document.getElementsByName(id)[0];if(t)t.scrollIntoView({behavior:"smooth",block:"start"})});
-var y=${Math.round(scrollY) || 0};if(y){var r=function(){window.scrollTo(0,y)};document.addEventListener("DOMContentLoaded",r);window.addEventListener("load",r)}
-var tm;window.addEventListener("scroll",function(){clearTimeout(tm);tm=setTimeout(function(){send("scroll",[window.scrollY])},100)},{passive:true});
-window.addEventListener("wheel",function(e){if(e.ctrlKey||e.metaKey){e.preventDefault();send("zoom",[e.deltaY<0?"+":"-"])}},{passive:false});
-window.addEventListener("keydown",function(e){if((e.ctrlKey||e.metaKey)&&["=","+","-","0"].indexOf(e.key)>-1){e.preventDefault();send("zoom",[e.key==="="?"+":e.key])}});
-})();<\/script>`;
-}
-
-const insertAt = (s, i, add) => s.slice(0, i) + add + s.slice(i);
-
-// Builds a full HTML document. Works both for a body fragment AND for a complete
-// <html><head>…</head><body>…</body></html> file that links style.css / script.js.
-function buildDoc(c, scrollY = 0) {
-  let src = c.html;
-  // The editor tabs ARE style.css and script.js, so remove links to those files (they would 404).
-  src = src.replace(/<link\b[^>]*href\s*=\s*["']?(?:\.\/)?style\.css["']?[^>]*>/gi, "");
-  src = src.replace(/<script\b[^>]*src\s*=\s*["']?(?:\.\/)?script\.js["']?[^>]*>\s*<\/script\s*>/gi, "");
-
-  const cssCode = c.css.replace(/<\/style/gi, "<\\/style");
-  const jsCode = c.js.replace(/<\/script/gi, "<\\/script");
-  const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`;
-  const helper = helperScript(scrollY);
-  const styleTag = `<style>\n${cssCode}\n</style>`;
-  const jsTag = `<script>\n${jsCode}\n<\/script>`;
-
-  const headOpen = /<head\b[^>]*>/i.exec(src);
-  const htmlOpen = /<html\b[^>]*>/i.exec(src);
-
-  if (!headOpen && !htmlOpen && !/<body\b/i.test(src)) {
-    // Simple fragment
-    return `<!doctype html><html><head>${meta}${helper}${styleTag}</head><body>\n${src}\n${jsTag}</body></html>`;
-  }
-
-  if (headOpen) {
-    src = insertAt(src, headOpen.index + headOpen[0].length, meta + helper);
-    const headClose = src.search(/<\/head\s*>/i);
-    if (headClose > -1) src = insertAt(src, headClose, styleTag);
-    else src = insertAt(src, headOpen.index + headOpen[0].length + meta.length + helper.length, styleTag);
-  } else if (htmlOpen) {
-    src = insertAt(src, htmlOpen.index + htmlOpen[0].length, `<head>${meta}${helper}${styleTag}</head>`);
+function showFile(name, force = false) {
+  if (!view || !getFile(name)) return;
+  if (!force && active && getFile(active)) states.set(active, view.state);
+  active = name;
+  if (force) states.delete(name);
+  let st = states.get(name);
+  if (!st) {
+    st = makeState(getFile(name));
   } else {
-    src = `<head>${meta}${helper}${styleTag}</head>` + src;
+    st = st.update({ effects: [wrapComp.reconfigure(wrapExt()), fontComp.reconfigure(fontExt())] }).state;
   }
-
-  const lower = src.toLowerCase();
-  const bodyClose = lower.lastIndexOf("</body");
-  const htmlClose = lower.lastIndexOf("</html");
-  if (bodyClose > -1) src = insertAt(src, bodyClose, jsTag);
-  else if (htmlClose > -1) src = insertAt(src, htmlClose, jsTag);
-  else src += jsTag;
-  return src;
+  view.setState(st);
+  renderTabs();
+  renderFiles();
+  updateCursorInfo();
+  if (!readOnly) view.focus();
 }
 
-function updatePreview() {
-  clearConsole(true);
-  frame.srcdoc = buildDoc(code, preview.scroll);
-  const t = new Date();
-  $("previewSize").textContent = `Updated ${t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
-}
-
-let runTimer = null;
-function scheduleRun() {
-  if (!settings.autoRun) { $("previewState").textContent = "Press Run to update"; return; }
-  clearTimeout(runTimer);
-  runTimer = setTimeout(updatePreview, 450); // debounce: no reload on every key press
-}
-function runNow(announce) {
-  clearTimeout(runTimer);
-  if (view) code[activeTab] = view.state.doc.toString();
+function setFiles(newFiles) {
+  files = newFiles.map((f) => ({ name: f.name, content: f.content }));
+  states.clear();
+  const first = files.find((f) => f.name === "index.html") || files[0];
+  openTabs = [first.name];
+  active = null;
+  previewPage = defaultPage();
+  if (!view) view = new EditorView({ state: EditorState.create({ doc: "" }), parent: editorHost });
+  showFile(first.name, true);
+  renderPageSelect();
   updatePreview();
-  $("previewState").textContent = settings.autoRun ? "Auto run" : "Manual run";
-  if (announce) setMessage("Preview updated successfully.");
 }
-$("runBtn").addEventListener("click", () => runNow(true));
-$("refreshBtn").addEventListener("click", () => runNow(false));
-$("autoRun").checked = settings.autoRun;
-$("autoRun").addEventListener("change", (e) => {
-  settings.autoRun = e.target.checked;
-  store.set("cs-autorun", settings.autoRun ? "1" : "0");
-  $("previewState").textContent = settings.autoRun ? "Auto run" : "Manual run";
-  if (settings.autoRun) runNow(false);
-});
-$("previewState").textContent = settings.autoRun ? "Auto run" : "Manual run";
 
-/* ----- zoom & device emulation ----- */
-function deviceSize() {
-  if (preview.device === "responsive") return null;
-  let [w, h] = preview.device.split("x").map(Number);
-  if (preview.rotated) [w, h] = [h, w];
-  return { w, h };
-}
-function stageBox() {
-  const cs = getComputedStyle(stage);
-  return {
-    W: stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
-    H: stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
-  };
-}
-function layoutFrame() {
-  const { W, H } = stageBox();
-  if (W <= 0 || H <= 0) return;
-  const z = preview.zoom / 100;
-  const dev = deviceSize();
-  stage.classList.toggle("device-mode", Boolean(dev));
-  let fw, fh;
-  if (!dev) {
-    // Like browser zoom: the page viewport shrinks/grows in CSS pixels.
-    fw = W / z; fh = H / z;
-    wrap.style.width = W + "px"; wrap.style.height = H + "px";
-    $("viewportLabel").textContent = `${Math.round(fw)} × ${Math.round(fh)}`;
-  } else {
-    fw = dev.w; fh = dev.h;
-    wrap.style.width = fw * z + "px"; wrap.style.height = fh * z + "px";
-    $("viewportLabel").textContent = `${dev.w} × ${dev.h}`;
+/* ---------- font size / wrap ---------- */
+function applyEditorPrefs() {
+  $("fontSizeLabel").textContent = fontSize + "px";
+  $("wrapBtn").classList.toggle("active", wordWrap);
+  if (view && active) {
+    view.dispatch({ effects: [wrapComp.reconfigure(wrapExt()), fontComp.reconfigure(fontExt())] });
   }
-  frame.style.width = fw + "px";
-  frame.style.height = fh + "px";
-  frame.style.transform = `scale(${z})`;
-  $("zoomReset").textContent = Math.round(preview.zoom) + "%";
 }
-function setZoom(pct, announce = true) {
-  preview.zoom = Math.min(300, Math.max(25, pct));
-  layoutFrame();
-  if (announce) setMessage(`Preview zoom: ${Math.round(preview.zoom)}%`);
+$("fontUp").addEventListener("click", () => { fontSize = Math.min(24, fontSize + 1); store.set(FONT_KEY, String(fontSize)); applyEditorPrefs(); });
+$("fontDown").addEventListener("click", () => { fontSize = Math.max(10, fontSize - 1); store.set(FONT_KEY, String(fontSize)); applyEditorPrefs(); });
+$("wrapBtn").addEventListener("click", () => { wordWrap = !wordWrap; store.set(WRAP_KEY, wordWrap ? "1" : "0"); applyEditorPrefs(); });
+
+/* =====================================================================
+   Tabs + file explorer
+   ===================================================================== */
+function renderTabs() {
+  const list = $("tabList");
+  list.textContent = "";
+  openTabs.forEach((name) => {
+    const b = el("button", "tab" + (name === active ? " active" : ""));
+    const [cls, label] = iconFor(name);
+    b.append(el("span", "file-icon " + cls, label), document.createTextNode(name));
+    if (openTabs.length > 1) {
+      const x = el("span", "tab-close", "×");
+      x.title = "Close tab";
+      x.addEventListener("click", (e) => { e.stopPropagation(); closeTab(name); });
+      b.append(x);
+    }
+    b.addEventListener("click", () => { if (name !== active) showFile(name); });
+    list.append(b);
+  });
 }
-function zoomStep(dir) {
-  const cur = preview.zoom;
-  const next = dir > 0 ? ZOOM_STEPS.find((s) => s > cur + 0.5) : [...ZOOM_STEPS].reverse().find((s) => s < cur - 0.5);
-  if (next) setZoom(next);
+function closeTab(name) {
+  if (openTabs.length <= 1) return;
+  const idx = openTabs.indexOf(name);
+  openTabs = openTabs.filter((n) => n !== name);
+  if (active === name) showFile(openTabs[Math.min(idx, openTabs.length - 1)]);
+  else renderTabs();
 }
-function fitDevice() {
-  const dev = deviceSize();
-  stage.classList.toggle("device-mode", Boolean(dev));
-  if (!dev) { setZoom(100); return; }
-  const { W, H } = stageBox();
-  setZoom(Math.floor(Math.min(W / dev.w, H / dev.h, 1) * 100), false);
-  setMessage(`Fitted ${dev.w}×${dev.h} at ${Math.round(preview.zoom)}%`);
+function openFile(name) {
+  if (!openTabs.includes(name)) openTabs.push(name);
+  showFile(name);
 }
-$("zoomIn").addEventListener("click", () => zoomStep(1));
-$("zoomOut").addEventListener("click", () => zoomStep(-1));
-$("zoomReset").addEventListener("click", () => setZoom(100));
-$("fitBtn").addEventListener("click", fitDevice);
-$("rotateBtn").addEventListener("click", () => {
-  if (preview.device === "responsive") { setMessage("Choose a device size first, then rotate."); return; }
-  preview.rotated = !preview.rotated; fitDevice();
+
+function renderFiles() {
+  const ul = $("fileList");
+  ul.textContent = "";
+  sortedFiles().forEach((f) => {
+    const li = el("li", "file-item" + (f.name === active ? " active" : ""));
+    const open = el("button", "file-open");
+    const [cls, label] = iconFor(f.name);
+    open.append(el("span", "file-icon " + cls, label), el("span", "fname", f.name));
+    open.title = f.name;
+    open.addEventListener("click", () => openFile(f.name));
+    const actions = el("div", "file-actions");
+    const mk = (txt, title, cls2, fn) => {
+      const b = el("button", "mini-btn " + (cls2 || ""), txt);
+      b.title = title;
+      b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+      return b;
+    };
+    actions.append(
+      mk("✎", "Rename", "", () => renameFile(f.name)),
+      mk("⧉", "Duplicate", "", () => duplicateFile(f.name)),
+      mk("🗑", "Delete", "del", () => deleteFile(f.name))
+    );
+    li.append(open, actions);
+    ul.append(li);
+  });
+}
+
+function validateName(name, ignore) {
+  if (!NAME_RE.test(name)) return "Use letters, numbers, dot, dash or underscore only (no spaces or folders). Example: about.html";
+  if (!ALLOWED_EXT.test(name)) return "Allowed file types: .html .css .js .json .txt .md .svg";
+  if (files.some((f) => f.name !== ignore && sameName(f.name, name))) return `A file named “${name}” already exists.`;
+  return "";
+}
+const htmlTemplate = (n) => `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${n.replace(/\.html?$/i, "")}</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+</body>
+</html>
+`;
+
+function addFile(name, content) {
+  files.push({ name, content });
+  openFile(name);
+  renderPageSelect();
+  markDirty();
+  updatePreview();
+}
+function newFile() {
+  if (readOnly) return;
+  if (files.length >= MAX_FILES) { alert(`A project can have at most ${MAX_FILES} files.`); return; }
+  const name = (prompt("New file name (e.g. about.html, theme.css, app.js):", "new-page.html") || "").trim();
+  if (!name) return;
+  const err = validateName(name);
+  if (err) { alert(err); return; }
+  addFile(name, isHtml(name) ? htmlTemplate(name) : "");
+  setMessage(`Created ${name}. Publish to save it online.`);
+}
+function duplicateFile(name) {
+  if (readOnly) return;
+  if (files.length >= MAX_FILES) { alert(`A project can have at most ${MAX_FILES} files.`); return; }
+  const f = getFile(name);
+  const ext = extOf(name);
+  const base = name.slice(0, name.length - ext.length);
+  let n = `${base}-copy${ext}`, i = 2;
+  while (files.some((x) => sameName(x.name, n))) n = `${base}-copy${i++}${ext}`;
+  addFile(n, f.content);
+}
+function renameFile(oldName) {
+  if (readOnly) return;
+  const input = (prompt(`Rename “${oldName}” to:`, oldName) || "").trim();
+  if (!input || input === oldName) return;
+  const err = validateName(input, oldName);
+  if (err) { alert(err); return; }
+  const f = getFile(oldName);
+  f.name = input;
+  states.delete(oldName);
+  openTabs = openTabs.map((n) => (n === oldName ? input : n));
+  if (previewPage === oldName) previewPage = input;
+  // keep links working: update href/src in html files
+  const re = new RegExp(`((?:href|src)\\s*=\\s*["'](?:\\./)?)${escRe(oldName)}(?=["'#?])`, "gi");
+  files.forEach((h) => {
+    if (isHtml(h.name) && re.test(h.content)) {
+      re.lastIndex = 0;
+      h.content = h.content.replace(re, `$1${input}`);
+      states.delete(h.name);
+    }
+    re.lastIndex = 0;
+  });
+  const keep = active === oldName ? input : active;
+  active = null;
+  showFile(keep, true);
+  renderPageSelect();
+  markDirty();
+  updatePreview();
+  setMessage(`Renamed to ${input}.`);
+}
+function deleteFile(name) {
+  if (readOnly) return;
+  if (files.length <= 1) { alert("A project needs at least one file."); return; }
+  if (!confirm(`Delete “${name}”?\nThis cannot be undone after you publish.`)) return;
+  files = files.filter((f) => f.name !== name);
+  states.delete(name);
+  openTabs = openTabs.filter((n) => n !== name);
+  if (!openTabs.length) openTabs.push((files.find((f) => f.name === "index.html") || files[0]).name);
+  if (previewPage === name) previewPage = defaultPage();
+  const next = active === name ? openTabs[0] : active;
+  active = null;
+  showFile(next, true);
+  renderPageSelect();
+  markDirty();
+  updatePreview();
+  setMessage(`Deleted ${name}.`);
+}
+
+$("newFileBtn").addEventListener("click", newFile);
+$("uploadBtn").addEventListener("click", () => $("uploadInput").click());
+$("uploadInput").addEventListener("change", async (e) => {
+  const picked = [...e.target.files];
+  e.target.value = "";
+  if (readOnly || !picked.length) return;
+  let added = 0;
+  for (const file of picked) {
+    const name = file.name;
+    if (!NAME_RE.test(name) || !ALLOWED_EXT.test(name)) { alert(`Skipped “${name}”: unsupported name or type.`); continue; }
+    if (file.size > MAX_FILE_BYTES) { alert(`Skipped “${name}”: larger than 500 KB.`); continue; }
+    const text = await file.text();
+    const existing = files.find((f) => sameName(f.name, name));
+    if (existing) {
+      if (!confirm(`“${existing.name}” already exists. Replace it?`)) continue;
+      existing.content = text;
+      states.delete(existing.name);
+      if (active === existing.name) { const keep = active; active = null; showFile(keep, true); }
+    } else {
+      if (files.length >= MAX_FILES) { alert(`A project can have at most ${MAX_FILES} files.`); break; }
+      files.push({ name, content: text });
+      if (!openTabs.includes(name)) openTabs.push(name);
+    }
+    added++;
+  }
+  if (added) {
+    renderFiles(); renderTabs(); renderPageSelect(); markDirty(); updatePreview();
+    setMessage(`${added} file(s) added from your computer.`);
+  }
 });
-$("deviceSelect").value = preview.device;
-if (!$("deviceSelect").value) { preview.device = "responsive"; $("deviceSelect").value = "responsive"; }
+$("zipBtn").addEventListener("click", async () => {
+  setMessage("Preparing ZIP…");
+  try {
+    const JSZip = (await import("https://esm.sh/jszip@3.10.1")).default;
+    const zip = new JSZip();
+    files.forEach((f) => zip.file(f.name, f.content));
+    const blob = await zip.generateAsync({ type: "blob" });
+    const a = document.createElement("a");
+    const slug = (titleInput.value || "project").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+    a.href = URL.createObjectURL(blob);
+    a.download = `${slug}.zip`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setMessage("ZIP downloaded.");
+  } catch (err) {
+    console.error(err);
+    setMessage("Could not create the ZIP (check your internet connection).");
+  }
+});
+$("explorerToggle").addEventListener("click", () => $("explorer").classList.toggle("collapsed"));
+if (window.innerWidth < 700) $("explorer").classList.add("collapsed");
+
+/* =====================================================================
+   Live preview: build document
+   ===================================================================== */
+const RUNTIME = `<script>(function(){
+function send(m){try{parent.postMessage(Object.assign({__cs:1},m),'*')}catch(e){}}
+function fmt(a){try{return typeof a==='string'?a:(a instanceof Error?(a.stack||String(a)):JSON.stringify(a))}catch(e){return String(a)}}
+['log','info','warn','error','debug'].forEach(function(k){var o=console[k];console[k]=function(){send({type:'console',level:k,text:[].map.call(arguments,fmt).join(' ')});if(o)o.apply(console,arguments)}});
+window.addEventListener('error',function(e){send({type:'console',level:'error',text:(e.message||'Error')+(e.lineno?' (line '+e.lineno+')':'')})});
+window.addEventListener('unhandledrejection',function(e){send({type:'console',level:'error',text:'Unhandled promise: '+fmt(e.reason)})});
+addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&!e.altKey){var k=e.key;if(k==='+'||k==='='){e.preventDefault();send({type:'zoom',dir:1})}else if(k==='-'||k==='_'){e.preventDefault();send({type:'zoom',dir:-1})}else if(k==='0'){e.preventDefault();send({type:'zoom',dir:0})}}},true);
+addEventListener('wheel',function(e){if(e.ctrlKey||e.metaKey){e.preventDefault();send({type:'zoom',dir:e.deltaY<0?1:-1})}},{passive:false});
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(!h||h.charAt(0)==='#'||/^(mailto:|tel:|javascript:)/i.test(h))return;if(/^(https?:|\\/\\/)/i.test(h)){a.target='_blank';a.rel='noopener';return}e.preventDefault();send({type:'nav',href:h})},true);
+})();<\/script>`;
+
+function defaultPage() {
+  const idx = files.find((f) => f.name === "index.html");
+  if (idx) return idx.name;
+  const h = files.find((f) => isHtml(f.name));
+  return h ? h.name : null;
+}
+function currentPage() {
+  let p = previewPage && getFile(previewPage);
+  if (!p) { previewPage = defaultPage(); p = previewPage && getFile(previewPage); }
+  return p || null;
+}
+function findByHref(href) {
+  const clean = decodeURI(href.split("#")[0].split("?")[0]).replace(/^(\.\/|\/)+/, "");
+  return files.find((f) => f.name === clean) || files.find((f) => sameName(f.name, clean));
+}
+const safeStyle = (s) => s.replace(/<\/(style)/gi, "<\\/$1");
+const safeScript = (s) => s.replace(/<\/(script)/gi, "<\\/$1");
+
+function buildDoc() {
+  const page = currentPage();
+  if (!page) {
+    return `<!doctype html><meta charset="utf-8"><body style="font:14px sans-serif;padding:28px;color:#556">No HTML file to preview.<br>Add a file named <b>index.html</b> with the ＋ button in the file list.</body>`;
+  }
+  let doc = page.content;
+  if (!/<html[\s>]|<!doctype/i.test(doc)) {
+    doc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${doc}</body></html>`;
+  }
+  const used = new Set();
+  // <link rel="stylesheet" href="file.css">  ->  <style>…</style>
+  doc = doc.replace(/<link\b[^>]*>/gi, (tag) => {
+    if (!/rel\s*=\s*["']?stylesheet/i.test(tag)) return tag;
+    const m = tag.match(/href\s*=\s*["']([^"']+)["']/i);
+    if (!m) return tag;
+    const f = findByHref(m[1]);
+    if (!f) return tag;
+    used.add(f.name);
+    return `<style data-file="${f.name}">${safeStyle(f.content)}</style>`;
+  });
+  // <script src="file.js"></script>  ->  inline script
+  doc = doc.replace(/<script\b([^>]*?)\bsrc\s*=\s*(["'])(.*?)\2([^>]*)>\s*<\/script>/gi, (all, a, _q, src, b) => {
+    const f = findByHref(src);
+    if (!f) return all;
+    used.add(f.name);
+    return `<script${a}${b}>${safeScript(f.content)}<\/script>`;
+  });
+  // Convenience for older projects: index.html without links still gets style.css / script.js
+  if (page.name === "index.html") {
+    const css0 = getFile("style.css");
+    const js0 = getFile("script.js");
+    if (css0 && !used.has(css0.name) && !/<style\b|rel\s*=\s*["']?stylesheet/i.test(doc)) {
+      const tag = `<style data-file="style.css">${safeStyle(css0.content)}</style>`;
+      doc = /<\/head>/i.test(doc) ? doc.replace(/<\/head>/i, tag + "</head>") : tag + doc;
+    }
+    if (js0 && !used.has(js0.name) && !/<script\b/i.test(doc)) {
+      const tag = `<script>${safeScript(js0.content)}<\/script>`;
+      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, tag + "</body>") : doc + tag;
+    }
+  }
+  // inject console / zoom / navigation bridge first
+  if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + RUNTIME);
+  else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, (m) => m + "<head>" + RUNTIME + "</head>");
+  else doc = RUNTIME + doc;
+  return doc;
+}
+
+let previewTimer;
+let autoRun = true;
+function schedulePreview() {
+  if (!autoRun) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 500);
+}
+function updatePreview() {
+  clearTimeout(previewTimer);
+  clearConsole();
+  $("preview").srcdoc = buildDoc();
+}
+function runNow() {
+  updatePreview();
+  setMessage("Preview updated successfully.");
+}
+$("autoRun").addEventListener("change", (e) => { autoRun = e.target.checked; if (autoRun) updatePreview(); });
+$("runBtn").addEventListener("click", runNow);
+$("refreshBtn").addEventListener("click", updatePreview);
+
+function renderPageSelect() {
+  const sel = $("pageSelect");
+  const pages = sortedFiles().filter((f) => isHtml(f.name));
+  sel.textContent = "";
+  if (!pages.length) { sel.append(new Option("(no html file)", "")); return; }
+  pages.forEach((f) => sel.append(new Option(f.name, f.name)));
+  const cur = currentPage();
+  sel.value = cur ? cur.name : pages[0].name;
+}
+$("pageSelect").addEventListener("change", (e) => { previewPage = e.target.value || null; updatePreview(); });
+
+/* ---------- console ---------- */
+let errorCount = 0;
+function clearConsole() {
+  $("consoleBody").textContent = "";
+  errorCount = 0;
+  $("errBadge").classList.add("hidden");
+}
+function addLog(level, text) {
+  const body = $("consoleBody");
+  if (body.children.length > 300) body.firstChild.remove();
+  const line = el("div", "log-line log-" + (["warn", "error", "info"].includes(level) ? level : "log"), text);
+  body.append(line);
+  body.scrollTop = body.scrollHeight;
+  if (level === "error") {
+    errorCount++;
+    const b = $("errBadge");
+    b.textContent = String(errorCount);
+    b.classList.remove("hidden");
+  }
+}
+$("consoleBtn").addEventListener("click", () => {
+  const p = $("consolePanel");
+  p.classList.toggle("hidden");
+  $("consoleBtn").classList.toggle("active", !p.classList.contains("hidden"));
+});
+$("clearConsole").addEventListener("click", clearConsole);
+
+/* =====================================================================
+   Preview: browser-like zoom, device sizes, full screen
+   ===================================================================== */
+const ZOOM_STEPS = [0.25, 0.3, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.2, 1.33, 1.5, 1.7, 2, 2.4, 3, 4, 5];
+const DEVICES = {
+  responsive: null,
+  "iphone-se": [375, 667],
+  iphone14: [390, 844],
+  pixel7: [412, 915],
+  ipad: [768, 1024],
+  laptop: [1280, 720],
+  desktop: [1920, 1080]
+};
+let zoom = 1, device = "responsive", rotated = false, fitMode = false;
+
+function layoutPreview() {
+  const stage = $("stage"), wrap = $("frameWrap"), frame = $("preview");
+  if (!stage.clientWidth || !stage.clientHeight) return;
+  const dev = DEVICES[device];
+  stage.classList.toggle("device", Boolean(dev));
+  const pad = dev ? 28 : 0;
+  const aw = Math.max(50, stage.clientWidth - pad);
+  const ah = Math.max(50, stage.clientHeight - pad);
+  let W, H;
+  if (!dev) {
+    W = Math.max(1, Math.round(aw / zoom));
+    H = Math.max(1, Math.round(ah / zoom));
+    wrap.style.width = aw + "px";
+    wrap.style.height = ah + "px";
+  } else {
+    [W, H] = dev;
+    if (rotated) [W, H] = [H, W];
+    if (fitMode) zoom = clamp(Math.round(Math.min(aw / W, ah / H) * 100) / 100, 0.1, 5);
+    wrap.style.width = Math.round(W * zoom) + "px";
+    wrap.style.height = Math.round(H * zoom) + "px";
+  }
+  frame.style.width = W + "px";
+  frame.style.height = H + "px";
+  frame.style.transform = `scale(${zoom})`;
+  $("zoomVal").textContent = Math.round(zoom * 100) + "%";
+  $("previewSize").textContent = `${W} × ${H} px · ${Math.round(zoom * 100)}% zoom`;
+}
+function setZoom(z) {
+  fitMode = false;
+  zoom = clamp(Math.round(z * 100) / 100, 0.25, 5);
+  layoutPreview();
+}
+function stepZoom(dir) {
+  if (dir === 0) return setZoom(1);
+  const eps = 0.005;
+  if (dir > 0) setZoom(ZOOM_STEPS.find((s) => s > zoom + eps) ?? 5);
+  else setZoom([...ZOOM_STEPS].reverse().find((s) => s < zoom - eps) ?? 0.25);
+}
+$("zoomIn").addEventListener("click", () => stepZoom(1));
+$("zoomOut").addEventListener("click", () => stepZoom(-1));
+$("zoomVal").addEventListener("click", () => stepZoom(0));
+$("fitBtn").addEventListener("click", () => {
+  if (DEVICES[device]) { fitMode = true; layoutPreview(); } else setZoom(1);
+});
 $("deviceSelect").addEventListener("change", (e) => {
-  preview.device = e.target.value; preview.rotated = false;
-  store.set("cs-device", preview.device);
-  fitDevice();
+  device = e.target.value;
+  rotated = false;
+  $("rotateBtn").disabled = !DEVICES[device];
+  if (DEVICES[device]) { fitMode = true; } else { fitMode = false; zoom = 1; }
+  layoutPreview();
 });
-// Ctrl + wheel over the preview area (outside the iframe content)
-stage.addEventListener("wheel", (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomStep(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
-new ResizeObserver(() => layoutFrame()).observe(stage);
+$("rotateBtn").addEventListener("click", () => { rotated = !rotated; layoutPreview(); });
+new ResizeObserver(() => requestAnimationFrame(layoutPreview)).observe($("stage"));
 
-/* ----- open preview in new tab (still sandboxed) ----- */
-$("newTabBtn").addEventListener("click", () => {
-  if (view) code[activeTab] = view.state.doc.toString();
-  const w = window.open("", "_blank");
-  if (!w) { setMessage("Pop-up blocked. Allow pop-ups for this site to open the preview in a new tab."); return; }
-  const title = (titleInput.value || "Preview").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — Preview</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe sandbox="allow-scripts allow-modals allow-forms allow-popups"></iframe></body></html>`);
-  w.document.close();
-  w.document.querySelector("iframe").srcdoc = buildDoc(code, 0);
-  try { w.opener = null; } catch {}
+// Ctrl + wheel / Ctrl + (+ - 0) while the pointer is over the preview
+let overPreview = false;
+$("previewPanel").addEventListener("mouseenter", () => { overPreview = true; });
+$("previewPanel").addEventListener("mouseleave", () => { overPreview = false; });
+let lastWheel = 0;
+$("stage").addEventListener("wheel", (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const now = Date.now();
+  if (now - lastWheel < 70) return;
+  lastWheel = now;
+  stepZoom(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+document.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && overPreview && !e.altKey) {
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); stepZoom(1); return; }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); stepZoom(-1); return; }
+    if (e.key === "0") { e.preventDefault(); stepZoom(0); return; }
+  }
+  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (!readOnly) publishProject(); }
+  if (mod && e.key === "Enter") { e.preventDefault(); runNow(); }
+  if (e.key === "Escape") {
+    $("previewPanel").classList.remove("pseudo-full");
+    closeDashboard();
+  }
 });
 
-/* ----- console panel ----- */
-let logCount = 0, errCount = 0;
-function clearConsole(silent) {
-  logCount = errCount = 0;
-  $("consoleLog").innerHTML = `<div class="console-empty">console.log() output will appear here.</div>`;
-  updateBadges();
-  if (!silent) setMessage("Console cleared.");
-}
-function updateBadges() {
-  $("logCount").textContent = logCount;
-  $("errCount").textContent = errCount;
-  $("errCount").classList.toggle("hidden", errCount === 0);
-}
-function addLog(type, args) {
-  const box = $("consoleLog");
-  box.querySelector(".console-empty")?.remove();
-  if (box.children.length > 300) box.firstElementChild.remove();
-  const row = document.createElement("div");
-  row.className = `log-row log-${type}`;
-  row.textContent = args.join(" ");
-  box.appendChild(row);
-  box.scrollTop = box.scrollHeight;
-  if (type === "error") errCount++; else logCount++;
-  updateBadges();
-}
+$("fsBtn").addEventListener("click", () => {
+  const p = $("previewPanel");
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  if (p.classList.contains("pseudo-full")) { p.classList.remove("pseudo-full"); return; }
+  if (p.requestFullscreen) p.requestFullscreen().catch(() => p.classList.add("pseudo-full"));
+  else p.classList.add("pseudo-full");
+});
+
+// messages coming from the sandboxed preview frame
 window.addEventListener("message", (e) => {
+  if (e.source !== $("preview").contentWindow) return;
   const d = e.data;
-  if (!d || d.__cs !== preview.token || e.source !== frame.contentWindow) return;
-  if (d.type === "scroll") preview.scroll = Number(d.args[0]) || 0;
-  else if (d.type === "zoom") { const k = d.args[0]; k === "0" ? setZoom(100) : zoomStep(k === "+" ? 1 : -1); }
-  else addLog(d.type, (d.args || []).map(String));
+  if (!d || d.__cs !== 1) return;
+  if (d.type === "console") addLog(d.level, String(d.text).slice(0, 2000));
+  else if (d.type === "zoom") stepZoom(d.dir);
+  else if (d.type === "nav") {
+    const f = findByHref(String(d.href));
+    if (f && isHtml(f.name)) { previewPage = f.name; renderPageSelect(); updatePreview(); }
+    else addLog("warn", `Link target not found in project: ${d.href}`);
+  }
 });
-$("consoleToggle").addEventListener("click", () => {
-  const open = $("consoleBody").classList.toggle("hidden") === false;
-  $("consolePanel").classList.toggle("open", open);
-  $("consoleToggle").firstElementChild.textContent = (open ? "▾" : "▸") + " CONSOLE";
-});
-$("clearConsole").addEventListener("click", () => clearConsole(false));
 
-/* =========================================================
-   READ-ONLY MODE, DRAFTS, PUBLISHING
-   ========================================================= */
+/* =====================================================================
+   Read-only / edit mode
+   ===================================================================== */
 function setReadOnlyMode(on) {
   readOnly = on;
   document.body.classList.toggle("readonly", on);
-  modeBadge.textContent = on ? "Mentor review · Read only" : "Your workspace";
-  modeBadge.classList.toggle("readonly-note", on);
-  editorMode.textContent = on ? "Read only" : "Editable";
-  ["shareBtn", "resetBtn", "copyBtn", "formatBtn", "importBtn"].forEach((id) => $(id).classList.toggle("hidden", on));
+  const published = Boolean(projectId);
+  $("modeBadge").textContent = on ? (published ? "Mentor review · Read only" : "Read only") : (projectId ? "Editing published project" : "Your workspace");
+  $("modeBadge").classList.toggle("readonly-note", on);
+  $("editorMode").textContent = on ? "Read only" : "Editable";
+  $("shareBtn").classList.toggle("hidden", on);
+  $("resetBtn").classList.toggle("hidden", on);
+  $("runBtn").textContent = "▶ Run";
+  $("editBtn").classList.toggle("hidden", !(on && projectId && editToken));
   titleInput.readOnly = on;
-  if (view) { reconfigureAll(roC, roExt()); updateCursorInfo(view.state); }
+  $("shareLabel").textContent = projectId ? "Update & Share" : "Publish & Share";
+  if (view && active) { states.clear(); showFile(active, true); }
 }
 
-const draftKey = () => `codeshare-draft-${projectId || "new"}`;
-let draftTimer = null;
-function scheduleDraft() {
-  if (readOnly) return;
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(saveDraft, 600);
-}
-function saveDraft() {
-  if (readOnly) return;
-  store.set(draftKey(), JSON.stringify({ title: titleInput.value, code, time: Date.now() }));
-}
-
-titleInput.addEventListener("input", () => {
-  if (readOnly) return;
-  saveStatus.textContent = isPublished ? "Unsaved changes" : "Not published";
-  scheduleDraft();
-});
-
+/* =====================================================================
+   Load / publish
+   ===================================================================== */
 async function loadSharedProject(id) {
   if (!supabase) {
     setMessage("Supabase is not configured. Add your project URL and anon key in config.js.");
-    saveStatus.textContent = "Setup required";
-    setReadOnlyMode(true);
+    setSaveStatus("Setup required");
     return;
   }
   setMessage("Loading project…");
-  let data = null, error = null;
-  if (!readOnly) {
-    // Owner: load through the private RPC (works for unpublished projects too)
-    for (const key of [...new Set([editToken, workspaceKey])]) {
-      const r = await supabase.rpc("get_project_for_edit", { p_share_id: id, p_key: key });
-      if (!r.error && r.data && r.data.length) { data = r.data[0]; editToken = key; break; }
-    }
-    if (!data) {
-      readOnly = true;
-      history.replaceState({}, "", `?p=${encodeURIComponent(id)}`);
-      setReadOnlyMode(true);
-    }
-  }
-  if (!data) {
-    ({ data, error } = await supabase.from("projects").select("title,html,css,js,published").eq("share_id", id).eq("published", true).maybeSingle());
-  }
-  if (error || !data) {
-    setMessage("Project not found, unpublished, or unavailable. Check the link and database setup.");
-    saveStatus.textContent = "Not found";
-    setReadOnlyMode(true);
+  const { data, error } = await supabase.rpc("get_project", { p_share_id: id, p_edit_token: editToken || null });
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || !row) {
+    setMessage(error ? friendlyError(error) : "Project not found, unpublished, or unavailable. Check the link.");
+    setSaveStatus("Not found");
     return;
   }
-  titleInput.value = data.title;
-  isPublished = true;
-  isPrivate = data.published === false;
-  saveStatus.textContent = isPrivate ? "Unpublished · private" : "Published project";
-  let restored = false;
-  if (!readOnly) {
-    const draft = store.json(draftKey());
-    if (draft && draft.code && (draft.code.html !== data.html || draft.code.css !== data.css || draft.code.js !== data.js || draft.title !== data.title)) {
-      loadCode(draft.code);
-      titleInput.value = draft.title || data.title;
-      restored = true;
-    }
-  }
-  if (!restored) loadCode(data);
-  setReadOnlyMode(readOnly);
-  runNow(false);
-  if (restored) { saveStatus.textContent = "Unsaved changes"; TABS.forEach((t) => { if (code[t] !== data[t]) markDirty(t); }); }
+  const loaded = Array.isArray(row.files)
+    ? row.files.filter((f) => f && NAME_RE.test(String(f.name)) && typeof f.content === "string")
+    : [];
+  titleInput.value = row.title || "Untitled project";
+  document.title = `${titleInput.value} — CodeShare IDE`;
+  isPublished = Boolean(row.published);
+  setFiles(loaded.length ? loaded : starterFiles());
+  dirty = false;
+  setSaveStatus(isPublished ? "Published project" : "Unpublished (only you can see it)");
   setMessage(readOnly
-    ? (params.get("edit") === "1"
-        ? "This browser does not have edit access to this project, so it opened read-only. Use your workspace key in My Projects to edit it here."
-        : "You are viewing a shared project. The code is read-only; the preview is runnable and zoomable.")
-    : isPrivate ? "This project is unpublished (the mentor link is off). Publish again to turn the link back on."
-    : restored ? "Restored your unsaved changes from this browser. Publish again to update the mentor link."
-               : "Your project is open for editing. Publish again to update the mentor link.");
+    ? "You are viewing a shared project. The code is read-only; the preview is runnable."
+    : "Your project is open for editing. Press Update & Share (Ctrl+S) to save changes online.");
 }
 
-let publishing = false;
 async function publishProject() {
-  if (readOnly || publishing) return;
+  if (readOnly) return;
   if (!supabase) {
     alert("Online sharing needs Supabase setup first. Open README.md and follow the setup steps.");
     return;
   }
-  publishing = true;
-  if (view) code[activeTab] = view.state.doc.toString();
+  if (view && getFile(active)) getFile(active).content = view.state.doc.toString();
   const title = titleInput.value.trim() || "Untitled project";
-  saveStatus.textContent = "Publishing…";
-  const token = projectId ? (editToken || workspaceKey) : workspaceKey;
+  setSaveStatus("Publishing…");
+  $("shareBtn").disabled = true;
+  const token = editToken || (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
   const { data, error } = await supabase.rpc("save_project", {
     p_share_id: projectId,
     p_edit_token: token,
     p_title: title,
-    p_html: code.html,
-    p_css: code.css,
-    p_js: code.js
+    p_files: files.map(({ name, content }) => ({ name, content }))
   });
-  publishing = false;
+  $("shareBtn").disabled = false;
   if (error) {
     console.error(error);
-    saveStatus.textContent = "Publish failed";
-    alert("Publish failed: " + error.message + "\n\nCheck README.md and Supabase SQL setup.");
+    setSaveStatus("Publish failed");
+    alert("Publish failed: " + friendlyError(error));
     return;
   }
-  const wasNew = !projectId;
   projectId = data;
   editToken = token;
-  store.set(`codeshare-token-${projectId}`, token);
-  store.set("codeshare-last-project", projectId);
-  if (wasNew) store.del("codeshare-draft-new");
+  rememberProject(projectId, token, title);
+  store.del(DRAFT_KEY);
   isPublished = true;
-  isPrivate = false;
-  clearDirty();
-  saveDraft();
-  saveStatus.textContent = "All changes published";
-  if (drawerOpen) refreshProjects();
+  dirty = false;
+  setSaveStatus("All changes published");
+  document.title = `${title} — CodeShare IDE`;
+  $("shareLabel").textContent = "Update & Share";
   const url = `${location.origin}${location.pathname}?p=${projectId}`;
   $("shareUrl").value = url;
   $("whatsappLink").href = `https://wa.me/?text=${encodeURIComponent("Please review my HTML, CSS and JavaScript project: " + url)}`;
   $("sharePanel").classList.remove("hidden");
-  $("copyLinkBtn").textContent = "Copy link";
-  history.replaceState({}, "", `?p=${projectId}&edit=1`);
+  $("modeBadge").textContent = "Editing published project";
+  history.replaceState({}, "", `${location.pathname}?p=${projectId}&edit=1`);
   setMessage("Project published. Share the review link with your mentor.");
 }
 $("shareBtn").addEventListener("click", publishProject);
 $("closeShare").addEventListener("click", () => $("sharePanel").classList.add("hidden"));
 $("copyLinkBtn").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText($("shareUrl").value); }
-  catch { $("shareUrl").select(); document.execCommand("copy"); }
-  $("copyLinkBtn").textContent = "Copied!";
+  const ok = await copyText($("shareUrl").value);
+  $("copyLinkBtn").textContent = ok ? "Copied!" : "Copy failed";
+  setTimeout(() => { $("copyLinkBtn").textContent = "Copy link"; }, 1800);
 });
+titleInput.addEventListener("input", () => { if (!readOnly) markDirty(); });
+
 $("copyBtn").addEventListener("click", async () => {
-  if (view) code[activeTab] = view.state.doc.toString();
-  const bundle = `<!-- index.html -->\n${code.html}\n\n/* style.css */\n${code.css}\n\n// script.js\n${code.js}`;
-  try { await navigator.clipboard.writeText(bundle); setMessage("All three code sections copied."); }
-  catch { setMessage("Clipboard access unavailable in this browser."); }
+  if (view && getFile(active)) getFile(active).content = view.state.doc.toString();
+  const bundle = files.map((f) => `/* ===== ${f.name} ===== */\n${f.content}`).join("\n\n");
+  setMessage((await copyText(bundle)) ? `All ${files.length} files copied.` : "Clipboard access unavailable in this browser.");
 });
 $("resetBtn").addEventListener("click", () => {
-  if (!confirm("Reset all three editors to the starter example?")) return;
-  loadCode(starter);
-  runNow(false);
-  if (isPublished) { TABS.forEach(markDirty); } else saveStatus.textContent = "Not published";
-  saveDraft();
+  if (!confirm("Reset ALL files to the starter example? Your current files will be replaced.")) return;
+  setFiles(starterFiles());
+  titleInput.value = projectId ? titleInput.value : "My first project";
+  if (!projectId) store.del(DRAFT_KEY);
+  markDirty();
   setMessage("Editors reset to the starter example.");
 });
-
-/* =========================================================
-   IMPORT / DOWNLOAD FILES
-   ========================================================= */
-function tabForFile(name) {
-  const n = name.toLowerCase();
-  if (/\.html?$/.test(n)) return "html";
-  if (n.endsWith(".css")) return "css";
-  if (/\.m?js$/.test(n)) return "js";
-  return null;
-}
-$("importBtn").addEventListener("click", () => { if (!readOnly) $("importInput").click(); });
-$("drawerImportBtn").addEventListener("click", () => {
-  if (readOnly) { setMessage("Open one of your own projects (or a new one) before importing files."); return; }
-  closeDrawer(); $("importInput").click();
-});
-$("importInput").addEventListener("change", async (e) => {
-  const files = [...e.target.files];
-  e.target.value = "";
-  if (!files.length || readOnly) return;
-  if (view) code[activeTab] = view.state.doc.toString();
-  const next = { ...code }, used = [], skipped = [];
-  for (const f of files) {
-    const tab = tabForFile(f.name);
-    if (!tab || f.size > 2_000_000) { skipped.push(f.name); continue; }
-    next[tab] = await f.text();
-    used.push(`${f.name} → ${tab === "html" ? "index.html" : tab === "css" ? "style.css" : "script.js"}`);
-  }
-  if (!used.length) { setMessage("No .html, .css or .js file found to import."); return; }
-  if (!confirm(`Replace these editor files?\n\n${used.join("\n")}${skipped.length ? `\n\nSkipped: ${skipped.join(", ")}` : ""}`)) return;
-  const changed = TABS.filter((t) => next[t] !== code[t]);
-  loadCode(next);
-  runNow(false);
-  if (isPublished) changed.forEach(markDirty); else saveStatus.textContent = "Not published";
-  saveDraft();
-  setMessage(`Imported ${used.length} file(s). Press Publish & Share to save them online.`);
-});
-
-function downloadFile(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: name });
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-function downloadProject(c, title) {
-  const base = (title || "project").trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-").slice(0, 40) || "project";
-  let htmlOut = c.html;
-  // Make sure the downloaded index.html loads the two other files.
-  if (!/style\.css/i.test(htmlOut)) htmlOut = /<\/head>/i.test(htmlOut) ? htmlOut.replace(/<\/head>/i, () => `  <link rel="stylesheet" href="style.css">\n</head>`) : `<link rel="stylesheet" href="style.css">\n${htmlOut}`;
-  if (!/script\.js/i.test(htmlOut)) htmlOut = /<\/body>/i.test(htmlOut) ? htmlOut.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `  <script src="script.js"></script>\n</body>`) : `${htmlOut}\n<script src="script.js"></script>`;
-  downloadFile(`${base}-index.html`, htmlOut, "text/html");
-  setTimeout(() => downloadFile(`${base}-style.css`, c.css, "text/css"), 300);
-  setTimeout(() => downloadFile(`${base}-script.js`, c.js, "text/javascript"), 600);
-}
-$("downloadBtn").addEventListener("click", () => {
-  if (view) code[activeTab] = view.state.doc.toString();
-  downloadProject(code, titleInput.value);
-  setMessage("Downloading 3 files. Rename them to index.html, style.css and script.js and keep them in one folder.");
-});
-
-/* =========================================================
-   MY PROJECTS  (file manager)
-   ========================================================= */
-let drawerOpen = false;
-let projectsCache = [];
-const drawer = $("projectsDrawer");
-
-function openDrawer() {
-  drawerOpen = true;
-  drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false");
-  $("drawerBackdrop").classList.remove("hidden");
-  document.body.classList.add("no-scroll");
-  refreshProjects();
-}
-function closeDrawer() {
-  drawerOpen = false;
-  drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true");
-  $("drawerBackdrop").classList.add("hidden");
-  document.body.classList.remove("no-scroll");
-}
-$("projectsBtn").addEventListener("click", openDrawer);
-$("closeDrawer").addEventListener("click", closeDrawer);
-$("drawerBackdrop").addEventListener("click", closeDrawer);
-$("refreshProjects").addEventListener("click", refreshProjects);
-$("projectSearch").addEventListener("input", renderProjects);
-
-function setDrawerStatus(text, kind = "") {
-  const el = $("drawerStatus");
-  el.textContent = text; el.className = `drawer-status ${kind}`;
-}
-
-// Projects created before v2 have their own token saved in this browser:
-// move them under the workspace key so they appear in the list.
-function legacyTokens() {
-  const items = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("codeshare-token-")) {
-        const token = localStorage.getItem(k);
-        if (token && token !== workspaceKey) items.push({ id: k.slice("codeshare-token-".length), token });
-      }
-    }
-  } catch {}
-  return items;
-}
-
-async function refreshProjects() {
-  if (!supabase) { setDrawerStatus("Supabase is not configured yet (config.js), so projects cannot be saved online.", "warn"); projectsCache = []; renderProjects(); return; }
-  setDrawerStatus("Loading your projects…");
-  const legacy = legacyTokens();
-  if (legacy.length) {
-    const { error } = await supabase.rpc("claim_projects", { p_key: workspaceKey, p_items: legacy });
-    if (error) { setDrawerStatus("Database update needed: run the latest supabase-schema.sql in Supabase → SQL Editor.", "warn"); return; }
-  }
-  const { data, error } = await supabase.rpc("list_my_projects", { p_key: workspaceKey });
-  if (error) {
-    console.error(error);
-    setDrawerStatus(/function|schema cache/i.test(error.message)
-      ? "Database update needed: run the latest supabase-schema.sql in Supabase → SQL Editor."
-      : "Could not load projects: " + error.message, "warn");
-    return;
-  }
-  projectsCache = data || [];
-  // Every listed project is now owned by the workspace key.
-  projectsCache.forEach((p) => store.set(`codeshare-token-${p.share_id}`, workspaceKey));
-  // Forget old tokens that no longer match any project (deleted or invalid).
-  legacy.forEach((i) => { if (!projectsCache.some((p) => p.share_id === i.id)) store.del(`codeshare-token-${i.id}`); });
-  if (projectId && projectsCache.some((p) => p.share_id === projectId)) editToken = workspaceKey;
-  setDrawerStatus(projectsCache.length ? `${projectsCache.length} project(s) saved online` : "");
-  renderProjects();
-}
-
-function timeAgo(iso) {
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)} d ago`;
-  return new Date(iso).toLocaleDateString();
-}
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function actionBtn(label, title, fn, cls = "") { const b = el("button", `tool-btn ${cls}`, label); b.title = title; b.addEventListener("click", fn); return b; }
-
-function renderProjects() {
-  const list = $("projectList");
-  list.innerHTML = "";
-  const q = $("projectSearch").value.trim().toLowerCase();
-
-  // Local unpublished draft (exists only in this browser)
-  const draft = store.json("codeshare-draft-new");
-  if (draft && draft.code && (!q || (draft.title || "").toLowerCase().includes(q))) {
-    const card = el("div", "project-card draft" + (!projectId && !requestedProject ? " current" : ""));
-    const top = el("div", "pc-top");
-    top.append(el("strong", "pc-title", draft.title || "Untitled draft"), el("span", "pc-badge draft-badge", "Draft · this browser"));
-    const meta = el("div", "pc-meta", `Not published yet · edited ${timeAgo(draft.time || Date.now())}`);
-    const acts = el("div", "pc-actions");
-    acts.append(
-      actionBtn("✎ Open", "Open draft", () => { location.href = location.pathname; }),
-      actionBtn("🗑 Delete", "Delete this draft", () => {
-        if (!confirm("Delete the unpublished draft from this browser? This cannot be undone.")) return;
-        store.del("codeshare-draft-new");
-        if (!projectId && !requestedProject) location.href = location.pathname; else renderProjects();
-      }, "danger")
-    );
-    card.append(top, meta, acts);
-    list.appendChild(card);
-  }
-
-  const items = projectsCache.filter((p) => !q || (p.title || "").toLowerCase().includes(q));
-  items.forEach((p) => {
-    const isCurrent = p.share_id === projectId;
-    const card = el("div", "project-card" + (isCurrent ? " current" : ""));
-    const top = el("div", "pc-top");
-    top.append(el("strong", "pc-title", p.title || "Untitled project"),
-      el("span", `pc-badge ${p.published ? "pub" : "priv"}`, p.published ? "Published" : "Unpublished"));
-    const kb = Math.max(1, Math.round((p.size_chars || 0) / 1024));
-    const meta = el("div", "pc-meta", `${isCurrent ? "Open now · " : ""}updated ${timeAgo(p.updated_at)} · ${kb} KB · 3 files`);
-    const acts = el("div", "pc-actions");
-    const link = `${location.origin}${location.pathname}?p=${p.share_id}`;
-    acts.append(
-      actionBtn("✎ Edit", "Open in the editor", () => { location.href = `?p=${p.share_id}&edit=1`; }),
-      actionBtn("👁 View", "Open the mentor (read-only) link", () => window.open(link, "_blank", "noopener")),
-      actionBtn("🔗 Link", "Copy mentor link", async (e) => {
-        try { await navigator.clipboard.writeText(link); e.target.textContent = "✓ Copied"; } catch { prompt("Copy this link:", link); }
-      }),
-      actionBtn("Aa Rename", "Rename project", () => renameProject(p)),
-      actionBtn("⧉ Duplicate", "Make a copy", () => duplicateProject(p)),
-      actionBtn("⇩ Download", "Download the 3 files", () => downloadRemote(p)),
-      actionBtn(p.published ? "⏸ Unpublish" : "▶ Publish", p.published ? "Turn the mentor link off (code is kept)" : "Turn the mentor link on", () => togglePublished(p)),
-      actionBtn("🗑 Delete", "Delete permanently", () => deleteProject(p), "danger")
-    );
-    card.append(top, meta, acts);
-    list.appendChild(card);
-  });
-
-  if (!list.children.length) {
-    const empty = el("div", "project-empty");
-    empty.innerHTML = q ? "No project matches your search." : "No saved projects yet.<br>Write some code and press <b>Publish &amp; Share</b> — it will appear here.";
-    list.appendChild(empty);
-  }
-}
-
-async function rpcOrAlert(fn, args, failText) {
-  const { data, error } = await supabase.rpc(fn, args);
-  if (error || data === false) { alert(`${failText}${error ? "\n\n" + error.message : ""}`); return null; }
-  return data;
-}
-async function renameProject(p) {
-  const title = prompt("New project name:", p.title);
-  if (title == null || !title.trim()) return;
-  if (await rpcOrAlert("rename_project", { p_share_id: p.share_id, p_key: workspaceKey, p_title: title.trim() }, "Rename failed.") === null) return;
-  if (p.share_id === projectId) { titleInput.value = title.trim().slice(0, 80); saveDraft(); }
-  refreshProjects();
-}
-async function togglePublished(p) {
-  if (p.published && !confirm(`Unpublish "${p.title}"?\n\nThe mentor link will stop working, but your code stays saved. You can publish it again any time.`)) return;
-  if (await rpcOrAlert("set_project_published", { p_share_id: p.share_id, p_key: workspaceKey, p_published: !p.published }, "Could not change the publish status.") === null) return;
-  if (p.share_id === projectId) { isPrivate = p.published; saveStatus.textContent = isPrivate ? "Unpublished · private" : "Published project"; }
-  refreshProjects();
-}
-async function fetchProject(p) {
-  const { data, error } = await supabase.rpc("get_project_for_edit", { p_share_id: p.share_id, p_key: workspaceKey });
-  if (error || !data || !data.length) { alert("Could not load this project." + (error ? "\n\n" + error.message : "")); return null; }
-  return data[0];
-}
-async function duplicateProject(p) {
-  const src = await fetchProject(p);
-  if (!src) return;
-  const { error } = await supabase.rpc("save_project", {
-    p_share_id: null, p_edit_token: workspaceKey, p_title: `${src.title} (copy)`.slice(0, 80),
-    p_html: src.html, p_css: src.css, p_js: src.js
-  });
-  if (error) { alert("Duplicate failed.\n\n" + error.message); return; }
-  setDrawerStatus(`Copied "${src.title}".`, "ok");
-  refreshProjects();
-}
-async function downloadRemote(p) {
-  const src = await fetchProject(p);
-  if (src) downloadProject(src, src.title);
-}
-async function deleteProject(p) {
-  const answer = prompt(`Delete "${p.title}" permanently?\n\nThe code and the mentor link will be gone forever.\nType DELETE to confirm:`);
-  if (answer == null) return;
-  if (answer.trim().toUpperCase() !== "DELETE") { alert("Not deleted (you did not type DELETE)."); return; }
-  if (await rpcOrAlert("delete_project", { p_share_id: p.share_id, p_key: workspaceKey }, "Delete failed.") === null) return;
-  store.del(`codeshare-token-${p.share_id}`);
-  store.del(`codeshare-draft-${p.share_id}`);
-  if (store.get("codeshare-last-project") === p.share_id) store.del("codeshare-last-project");
-  if (p.share_id === projectId) { location.href = location.pathname; return; }
-  setDrawerStatus(`Deleted "${p.title}".`, "ok");
-  refreshProjects();
-}
-
-$("newProjectBtn").addEventListener("click", () => {
-  const draft = store.json("codeshare-draft-new");
-  if (draft && draft.code && !confirm("You already have an unpublished draft in this browser.\nReplace it with a new project? (Your published projects are not affected.)")) return;
-  store.del("codeshare-draft-new");
+$("newBtn").addEventListener("click", () => {
+  if (dirty && !readOnly && !confirm("You have unsaved changes. Start a new project anyway?")) return;
+  dirty = false;
+  store.del(DRAFT_KEY);
   location.href = location.pathname;
 });
-
-/* ----- workspace key (owner key) ----- */
-let keyVisible = false;
-function showKey() { $("keyText").textContent = keyVisible ? workspaceKey : workspaceKey.slice(0, 4) + "••••••••••••" + workspaceKey.slice(-4); $("toggleKey").textContent = keyVisible ? "Hide" : "Show"; }
-showKey();
-$("toggleKey").addEventListener("click", () => { keyVisible = !keyVisible; showKey(); });
-$("copyKey").addEventListener("click", async (e) => {
-  try { await navigator.clipboard.writeText(workspaceKey); e.target.textContent = "Copied!"; } catch { prompt("Copy your workspace key:", workspaceKey); }
-});
-$("useKeyBtn").addEventListener("click", async () => {
-  if (!supabase) { alert("Configure Supabase first."); return; }
-  const newKey = (prompt("Paste the workspace key from your other device:") || "").trim();
-  if (!newKey) return;
-  if (newKey.length < 20) { alert("That does not look like a workspace key."); return; }
-  if (newKey === workspaceKey) { alert("This browser already uses that key."); return; }
-  const { data: theirs, error } = await supabase.rpc("list_my_projects", { p_key: newKey });
-  if (error) { alert("Could not check that key.\n\n" + error.message); return; }
-  if (!confirm(`That key has ${theirs.length} project(s).\n\nUse it in this browser? Projects saved in this browser will be moved under that key too, so both devices see everything.`)) return;
-  // Merge this browser's projects (and older per-project tokens) into the new key
-  const mine = (await supabase.rpc("list_my_projects", { p_key: workspaceKey })).data || [];
-  const items = [...mine.map((p) => ({ id: p.share_id, token: workspaceKey })), ...legacyTokens()];
-  if (items.length) await supabase.rpc("claim_projects", { p_key: newKey, p_items: items });
-  workspaceKey = newKey;
-  store.set("codeshare-workspace-key", newKey);
-  [...mine.map((p) => p.share_id), ...items.map((i) => i.id)].forEach((id) => store.set(`codeshare-token-${id}`, newKey));
-  if (projectId) editToken = newKey;
-  keyVisible = false; showKey();
-  refreshProjects();
+$("editBtn").addEventListener("click", () => {
+  if (projectId) location.href = `${location.pathname}?p=${projectId}&edit=1`;
 });
 
-/* ----- global shortcuts ----- */
-document.addEventListener("keydown", (e) => {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); if (!readOnly) publishProject(); }
-  else if (mod && e.key === "Enter") { e.preventDefault(); runNow(true); }
-  else if (e.altKey && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); switchTab(TABS[Number(e.key) - 1]); }
-  else if (e.key === "Escape") {
-    if (drawerOpen && !document.querySelector("dialog[open]")) closeDrawer();
-    document.querySelectorAll(".pseudo-full").forEach((p) => toggleFull(p));
+/* =====================================================================
+   My Projects (check · edit · delete)
+   ===================================================================== */
+function closeDashboard() { $("dashModal").classList.add("hidden"); }
+$("myBtn").addEventListener("click", openDashboard);
+$("dashClose").addEventListener("click", closeDashboard);
+$("dashModal").addEventListener("mousedown", (e) => { if (e.target === $("dashModal")) closeDashboard(); });
+
+function dashMsg(text) {
+  const list = $("dashList");
+  list.textContent = "";
+  list.append(el("div", "dash-msg", text));
+}
+async function openDashboard() {
+  $("dashModal").classList.remove("hidden");
+  dashMsg("Loading…");
+  const reg = readRegistry();
+  const ids = Object.keys(reg);
+  if (!ids.length) { dashMsg("No projects have been published from this browser yet. Press “Publish & Share” to save your first project."); return; }
+  if (!supabase) { dashMsg("Supabase is not configured. Add your keys in config.js (see README.md)."); return; }
+  const { data, error } = await supabase.rpc("list_my_projects", { p_items: ids.map((id) => ({ id, token: reg[id].token })) });
+  if (error) { dashMsg(friendlyError(error)); return; }
+  renderDashboard(data || [], reg);
+}
+function renderDashboard(rows, reg) {
+  const list = $("dashList");
+  list.textContent = "";
+  const found = new Set(rows.map((r) => r.share_id));
+  const mkBtn = (label, cls, fn) => {
+    const b = el("button", "btn " + cls, label);
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const reviewUrl = (id) => `${location.origin}${location.pathname}?p=${id}`;
+
+  rows.forEach((r) => {
+    const item = el("div", "proj-item");
+    const main = el("div", "proj-main");
+    const t = el("div", "proj-title", r.title);
+    t.append(el("span", "badge " + (r.published ? "badge-live" : "badge-off"), r.published ? "Published" : "Unpublished"));
+    if (r.share_id === projectId) t.append(el("span", "badge badge-live", "Open now"));
+    main.append(t, el("div", "proj-meta", `${r.file_count} file(s) · updated ${new Date(r.updated_at).toLocaleString()}`));
+    const act = el("div", "proj-actions");
+    act.append(
+      mkBtn("✎ Open & edit", "btn-primary", () => {
+        if (dirty && !readOnly && r.share_id !== projectId && !confirm("You have unsaved changes. Leave this project?")) return;
+        dirty = false;
+        location.href = `${location.pathname}?p=${r.share_id}&edit=1`;
+      }),
+      mkBtn("Review link", "btn-quiet", async (e) => {
+        const ok = await copyText(reviewUrl(r.share_id));
+        e.target.textContent = ok ? "Copied!" : "Copy failed";
+        setTimeout(() => { e.target.textContent = "Review link"; }, 1500);
+      }),
+      mkBtn("WhatsApp", "btn-quiet", () => {
+        window.open(`https://wa.me/?text=${encodeURIComponent("Please review my project: " + reviewUrl(r.share_id))}`, "_blank", "noopener");
+      }),
+      mkBtn(r.published ? "Unpublish" : "Publish", "btn-quiet", async () => {
+        const { data: ok, error } = await supabase.rpc("set_published", { p_share_id: r.share_id, p_edit_token: reg[r.share_id].token, p_published: !r.published });
+        if (error || !ok) { alert("Could not change status: " + (error ? friendlyError(error) : "permission denied")); return; }
+        if (r.share_id === projectId) { isPublished = !r.published; setSaveStatus(isPublished ? "All changes published" : "Unpublished (only you can see it)"); }
+        openDashboard();
+      }),
+      mkBtn("Private edit link", "btn-quiet", async (e) => {
+        if (!confirm("This link lets anyone who has it EDIT or DELETE the project. Copy it only to back it up or to open the project on another device of yours. Continue?")) return;
+        const ok = await copyText(`${reviewUrl(r.share_id)}&edit=1#key=${reg[r.share_id].token}`);
+        e.target.textContent = ok ? "Copied!" : "Copy failed";
+        setTimeout(() => { e.target.textContent = "Private edit link"; }, 1500);
+      }),
+      mkBtn("🗑 Delete", "btn-danger", async () => {
+        if (!confirm(`Delete “${r.title}” permanently?\nThe review link will stop working. This cannot be undone.`)) return;
+        const { data: ok, error } = await supabase.rpc("delete_project", { p_share_id: r.share_id, p_edit_token: reg[r.share_id].token });
+        if (error || !ok) { alert("Could not delete: " + (error ? friendlyError(error) : "permission denied or already deleted")); return; }
+        forgetProject(r.share_id);
+        if (r.share_id === projectId) { dirty = false; location.href = location.pathname; return; }
+        openDashboard();
+      })
+    );
+    item.append(main, act);
+    list.append(item);
+  });
+
+  Object.keys(reg).filter((id) => !found.has(id)).forEach((id) => {
+    const item = el("div", "proj-item");
+    const main = el("div", "proj-main");
+    const t = el("div", "proj-title", reg[id].title || "Untitled project");
+    t.append(el("span", "badge badge-miss", "Not found on server"));
+    main.append(t, el("div", "proj-meta", "It may have been deleted, or the edit key no longer matches."));
+    const act = el("div", "proj-actions");
+    const b = el("button", "btn btn-quiet", "Remove from list");
+    b.addEventListener("click", () => { forgetProject(id); openDashboard(); });
+    act.append(b);
+    item.append(main, act);
+    list.append(item);
+  });
+  if (!list.children.length) dashMsg("No projects found.");
+}
+$("importBtn").addEventListener("click", () => {
+  const raw = $("importInput").value.trim();
+  try {
+    const u = new URL(raw);
+    const id = u.searchParams.get("p");
+    const key = new URLSearchParams(u.hash.replace(/^#/, "")).get("key");
+    if (!id || !UUID_RE.test(id) || !key || key.length < 20) throw new Error("bad");
+    rememberProject(id, key, "Imported project");
+    $("importInput").value = "";
+    openDashboard();
+  } catch {
+    alert("This is not a valid private edit link. It should look like …/?p=…&edit=1#key=…");
   }
 });
 
-/* =========================================================
-   START
-   ========================================================= */
-initEditor();
-setReadOnlyMode(readOnly);
-layoutFrame();
-if (preview.device !== "responsive") requestAnimationFrame(fitDevice);
+/* =====================================================================
+   Start
+   ===================================================================== */
+applyEditorPrefs();
+layoutPreview();
 
-if (requestedProject) {
+if (requested) {
   setReadOnlyMode(readOnly);
-  loadSharedProject(requestedProject);
-} else {
-  const draft = store.json("codeshare-draft-new");
-  if (draft && draft.code) {
-    loadCode(draft.code);
-    if (draft.title) titleInput.value = draft.title;
-  }
-  runNow(false);
-  const last = store.get("codeshare-last-project");
-  if (last && store.get(`codeshare-token-${last}`)) {
-    $("bottomMessage").innerHTML = `Your previous published project is saved in this browser. <a class="inline-link" href="?p=${encodeURIComponent(last)}&edit=1">Continue editing it →</a>`;
+  setFiles([{ name: "index.html", content: "<!-- Loading project… -->" }]);
+  dirty = false;
+  if (!projectId) {
+    setMessage("This project link is not valid. Check that the full link was copied.");
+    setSaveStatus("Not found");
   } else {
-    setMessage(draft ? "Restored your last draft from this browser." : configured ? "Write your code, then Publish & Share." : "Local mode is ready. Configure Supabase to enable online sharing.");
+    loadSharedProject(projectId);
   }
+} else {
+  setReadOnlyMode(false);
+  let restored = false;
+  try {
+    const draft = JSON.parse(store.get(DRAFT_KEY) || "null");
+    if (draft && Array.isArray(draft.files) && draft.files.length &&
+        draft.files.every((f) => f && NAME_RE.test(String(f.name)) && typeof f.content === "string")) {
+      titleInput.value = draft.title || "My first project";
+      setFiles(draft.files);
+      restored = true;
+    }
+  } catch { /* ignore broken draft */ }
+  if (!restored) setFiles(starterFiles());
+  dirty = false;
+  setSaveStatus("Not published");
+  setMessage(restored
+    ? "Your unpublished draft was restored from this browser."
+    : (configured ? "Write your code, then Publish & Share." : "Local mode is ready. Configure Supabase to enable online sharing."));
 }

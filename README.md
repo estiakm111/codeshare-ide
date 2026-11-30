@@ -1,104 +1,63 @@
 # CodeShare IDE — Live Code Review
 
-A small online HTML/CSS/JavaScript playground. The author edits code, publishes it, and sends a read-only review URL to a mentor. The mentor sees code and a live preview side by side.
+HTML/CSS/JavaScript playground. You write code, publish it, and send a read-only review link to your mentor. The mentor sees the code and a live preview side by side.
 
-Developed by **Md. Estiak Ahmed Oyon**.
+**Developer:** Md. Estiak Ahmed Oyon
 
-## Included
-- CodeMirror 6 editor with HTML, CSS and JavaScript tabs
-- **Pro editor:** Tab / Shift+Tab indenting, autocomplete (Tab or Enter), auto-closing tags & brackets, multi-cursor (Ctrl+D, Alt+Click), Find/Replace (Ctrl+F), toggle comment (Ctrl+/), move/duplicate lines, separate undo history per file, font size A−/A+, word wrap, Spaces 2/4/Tabs, re-indent, Ln/Col status bar, full-screen editor, shortcuts list (⌨), quick-key bar on phones
-- **Browser-like preview:** zoom 25%–300% (buttons, Ctrl+wheel, Ctrl +/−/0), device sizes (mobile, tablet, laptop, desktop) with rotate & fit, built-in console (console.log + errors), open in new tab, full-screen preview, draggable split between editor and preview
-- Full HTML documents (`<html><head>` with `<link href="style.css">` / `<script src="script.js">`) are supported; `#anchor` links scroll inside the preview
-- Debounced Auto run (can be turned off) and automatic draft saving in the browser
-- Developer introduction section
-- Live preview in a sandboxed iframe
-- Supabase cloud storage and shareable project URLs
-- Mentor review links are read-only
-- The author can update a project from the same browser using a private edit token saved in localStorage
-- Responsive layout for desktop and mobile
+## Features
+- **Code editor (CodeMirror 6):** Tab / Shift+Tab indent, auto-close brackets and tags, autocomplete, multi-cursor, Ctrl+F find & replace, Ctrl+/ comment, Alt+↑/↓ move line, code folding, bracket matching, undo history per file, font size A−/A+, word wrap toggle, line/column display.
+- **Multiple files:** file explorer with **add, rename, duplicate, delete, upload from your computer, download as ZIP**. HTML files can link to your CSS/JS files (`<link href="style.css">`, `<script src="script.js">`) and to each other (`<a href="about.html">`).
+- **Browser-like live preview:** zoom in/out (Firefox-style steps 25%–500%), reset (click the %), Ctrl + scroll / Ctrl + `+ − 0`, Fit, device sizes (iPhone, Pixel, iPad, laptop, desktop) with rotate, page selector, reload, Auto-run toggle, full screen, and a **Console** panel that shows `console.log` and JavaScript errors.
+- **My Projects:** every project you publish from this browser is listed — open & edit, copy review link, WhatsApp, unpublish/publish, backup edit link, **delete**.
+- Shortcuts: **Ctrl+S** publish/update, **Ctrl+Enter** run.
+- Unpublished work is auto-saved as a draft in this browser.
 
-## My Projects (where your code is saved)
-Every time you press **Publish & Share**, the project (index.html + style.css + script.js) is saved online in your **Supabase database → table `projects`**.
-
-Open **📁 My Projects** (top right) to manage them:
-- **✎ Edit** open in the editor · **👁 View** mentor link · **🔗 Link** copy link
-- **Aa Rename**, **⧉ Duplicate**, **⇩ Download** (3 files)
-- **⏸ Unpublish / ▶ Publish** turn the mentor link off/on (code is kept)
-- **🗑 Delete** permanently (type DELETE to confirm)
-- **＋ New project** and **⇪ Import files** (load .html/.css/.js files from your computer)
-
-Ownership: each browser has a secret **workspace key** (shown at the bottom of My Projects). Copy it and use **Use key from another device** on your phone/other computer to see and edit the same projects there. Unpublished drafts are kept only in the browser.
-
-You can also see/delete rows manually in the Supabase dashboard → **Table Editor → projects** (deleting a row there also removes its secret).
-
-## Updating an existing deployment
-1. In Supabase → **SQL Editor**, paste and run the whole new `supabase-schema.sql` (safe to run again; your projects are kept).
-2. Replace `index.html`, `app.js`, `style.css`, `README.md`, `supabase-schema.sql` and add the `assets/` folder in your GitHub repo. **Keep your own `config.js`.**
-3. Vercel redeploys automatically after the GitHub commit.
+## Where are my files stored?
+- **Published projects:** in your Supabase database, table `projects`, column `files` (a list of `{name, content}`). They are only reachable through the secure functions created by `supabase-schema.sql`.
+- **Edit keys + unpublished draft:** in this browser's localStorage.
+- To edit/delete later: open the site → **My Projects**. To add or remove files of a project: open it with **Open & edit**, use the **FILES** panel, then press **Update & Share** (Ctrl+S).
+- You can also see/delete rows manually in Supabase → Table Editor → `projects`.
 
 ## 1. Create the Supabase backend
 1. Create a free project at https://supabase.com
-2. In the Supabase dashboard, open **SQL Editor**.
-3. Paste and run the complete contents of `supabase-schema.sql`.
-4. Open **Project Settings → API**.
-5. Copy the **Project URL** and the **anon/public key**.
+2. Open **SQL Editor**, paste and run the complete `supabase-schema.sql`.
+   **Already used the old version?** Run this new file again — old projects are migrated automatically.
+3. Open **Project Settings → API** and copy the **Project URL** and **anon/public key**.
 
-Do not use the `service_role` key in this website.
+Never use the `service_role` key in this website.
 
 ## 2. Configure the app
-Open `config.js` and replace:
-- `YOUR_SUPABASE_PROJECT_URL`
-- `YOUR_SUPABASE_ANON_PUBLIC_KEY`
+Put the URL and anon key into `config.js`.
 
-with your own Supabase Project URL and anon/public key.
+## 3. Developer photo
+Save your photo as `assets/developer.jpg` (create the `assets` folder next to `index.html`). Until then, the initials “EO” are shown.
 
-## 3. Run locally
-Because this project uses JavaScript modules, open it through a local web server (not by double-clicking index.html).
-
-If you have Node.js:
+## 4. Run locally
 ```bash
 npx serve .
 ```
-Then open the local URL shown in the terminal.
+(or VS Code Live Server). Do not open `index.html` by double-clicking.
 
-Alternatively, use the VS Code Live Server extension.
+## 5. Deploy (Vercel)
+Push to GitHub, import the repo in Vercel, use the static-site defaults (no build command, output `.`).
 
-## 4. Deploy online
-### Vercel
-1. Upload this project to a GitHub repository.
-2. Sign in at https://vercel.com and import the repository.
-3. Use the default settings for a static site. No build command is needed; output directory is `.`.
-4. Deploy.
-5. Open your deployed website.
+## Backing up / using another device
+In **My Projects → Private edit link** copies a link containing your edit key. Anyone with that link can edit or delete the project, so keep it private. On another device, open the link, or paste it into “Edit from another device”.
 
-You can also use Netlify Drop for a quick static deployment, but keep `config.js` configured before uploading.
-
-## 5. How to use
-1. Open your deployed CodeShare site.
-2. Edit HTML, CSS and JavaScript.
-3. Press **Run** to refresh the preview.
-4. Press **Publish & Share**.
-5. Copy the generated URL or open WhatsApp directly.
-6. Send the link to your mentor.
-7. The mentor opens the link and sees code + output in read-only mode.
-
-When you return to the same browser and open the main app (not the mentor link), your edit token is kept in localStorage for that project. Publish again to update the shared project.
-
-## Important limitations and safety
-- This is a first working version, not a multi-user collaborative editor. The mentor can view and run the shared code but cannot edit the author's saved copy.
-- Anyone who has the share URL can view that published project. Do not publish passwords, API secrets, private keys, personal information, or confidential code.
-- The edit token is kept in the author's browser localStorage. Clearing site data or changing browser/device can remove access to editing the existing project. Keep a backup of your code.
-- The public anon key is designed to be used in browser apps when Row Level Security is correctly configured. Never expose a Supabase service-role key.
-- The preview runs in a sandboxed iframe. It is intended for ordinary HTML/CSS/JavaScript learning projects; some browser capabilities are intentionally restricted.
-- The preview executes JavaScript supplied by the project author. Only run code you trust.
-- Internet access is needed for CodeMirror, Supabase and Google Fonts CDN resources.
+## Limits & safety
+- Max 50 files per project, 500 KB per uploaded file, 2 MB per project. File names: letters, numbers, `.`, `-`, `_` (no folders).
+- Anyone with the review link can view a published project. Do not publish passwords or secrets.
+- Edit keys are stored hashed on the server. The project list can no longer be enumerated through the public API (the old version allowed this).
+- Preview runs in a sandboxed iframe (scripts, forms, modals, popups allowed; no access to this site's storage).
+- Internet is needed for CodeMirror, Supabase, JSZip and Google Fonts (CDN).
 
 ## Troubleshooting
-- **Publish button says setup required:** check `config.js` and make sure the Supabase URL and anon key are correct.
-- **Publish fails:** confirm you ran all SQL from `supabase-schema.sql` in the correct Supabase project.
-- **Project not found:** confirm the URL contains the full `?p=...` project ID and the project has been published.
-- **Editor does not load:** check internet access and browser console; CodeMirror modules are loaded from esm.sh.
+- **“database is not updated”:** run the full `supabase-schema.sql` again.
+- **Editor does not load:** check internet access and the browser console (modules load from esm.sh).
+- **Project not found:** the link must contain the full `?p=…` id and the project must be published.
+- **Old project looks unstyled:** old projects are converted to `index.html`, `style.css`, `script.js`; `style.css`/`script.js` are applied automatically if `index.html` does not link them.
 
-
-### Editing your previously published project
-After publishing, the app keeps an author-only edit link in the same browser using `?p=PROJECT_ID&edit=1`. The ordinary share link sent to your mentor does not include this edit flag and remains read-only. Keep the same browser's site data intact to retain editing access.
+## বাংলায় সংক্ষেপে
+- পাবলিশ করা কোড Supabase-এর `projects` টেবিলে সেভ হয়। ওপরের **My Projects** বাটন থেকে চেক, এডিট, ডিলিট করা যায়।
+- ফাইল যোগ/মুছতে বাঁদিকের **FILES** প্যানেল ব্যবহার করুন, তারপর **Update & Share** (Ctrl+S) চাপুন।
+- আপনার ছবি `assets/developer.jpg` নামে রাখুন।

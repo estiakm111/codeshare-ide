@@ -1,46 +1,104 @@
--- CodeShare IDE database setup
+-- CodeShare IDE database setup (v2: multi-file projects)
 -- Run this whole script in Supabase Dashboard > SQL Editor.
-create extension if not exists pgcrypto;
+-- It is safe to run again on an existing database: old projects are migrated, nothing is dropped.
 
--- Public project content: readable by anyone with the share URL.
+-- ---------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------
 create table if not exists public.projects (
   share_id uuid primary key default gen_random_uuid(),
   title text not null default 'Untitled project',
-  html text not null default '',
-  css text not null default '',
-  js text not null default '',
+  files jsonb not null default '[]'::jsonb,
   published boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- Private edit tokens are stored separately and are never publicly readable.
+-- Upgrade from v1 (separate html/css/js columns) to v2 (files array).
+alter table public.projects add column if not exists files jsonb;
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'projects' and column_name = 'html'
+  ) then
+    update public.projects
+    set files = jsonb_build_array(
+      jsonb_build_object('name', 'index.html', 'content', coalesce(html, '')),
+      jsonb_build_object('name', 'style.css',  'content', coalesce(css, '')),
+      jsonb_build_object('name', 'script.js',  'content', coalesce(js, ''))
+    )
+    where files is null;
+  end if;
+end $$;
+
+update public.projects set files = '[]'::jsonb where files is null;
+alter table public.projects alter column files set default '[]'::jsonb;
+alter table public.projects alter column files set not null;
+
+-- Private edit tokens live in a separate table and are never readable by the browser.
 create table if not exists public.project_secrets (
   share_id uuid primary key references public.projects(share_id) on delete cascade,
   edit_token text not null
 );
 
+-- Tokens are stored as SHA-256 hashes (v1 stored them as plain text; migrate once).
+update public.project_secrets
+set edit_token = encode(sha256(convert_to(edit_token, 'UTF8')), 'hex')
+where length(edit_token) <> 64;
+
+-- ---------------------------------------------------------------
+-- Security: the browser can NOT read or write tables directly.
+-- Everything goes through the functions below.
+-- (v1 allowed "select *" on projects, which let anyone list every project.)
+-- ---------------------------------------------------------------
 alter table public.projects enable row level security;
 alter table public.project_secrets enable row level security;
 
 drop policy if exists "Anyone can view published projects" on public.projects;
-create policy "Anyone can view published projects"
-on public.projects for select
-to anon, authenticated
-using (published = true);
-
--- No direct browser writes; all writes go through the RPC.
-revoke insert, update, delete on public.projects from anon, authenticated;
-grant select on public.projects to anon, authenticated;
+revoke all on public.projects from anon, authenticated;
 revoke all on public.project_secrets from anon, authenticated;
+
+-- ---------------------------------------------------------------
+-- Remove older versions of the functions (any signature / parameter names),
+-- because Postgres cannot rename parameters with "create or replace".
+-- ---------------------------------------------------------------
+do $$
+declare r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname in ('save_project','get_project','list_my_projects','delete_project','set_published','_hash_token')
+  loop
+    execute 'drop function if exists ' || r.sig || ' cascade';
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------
+-- Helper
+-- ---------------------------------------------------------------
+create or replace function public._hash_token(t text)
+returns text
+language sql
+immutable
+as $$ select encode(sha256(convert_to(t, 'UTF8')), 'hex') $$;
+
+revoke all on function public._hash_token(text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------
+-- save_project: create (p_share_id null) or update a project
+-- ---------------------------------------------------------------
+drop function if exists public.save_project(uuid, text, text, text, text, text);
 
 create or replace function public.save_project(
   p_share_id uuid,
   p_edit_token text,
   p_title text,
-  p_html text,
-  p_css text,
-  p_js text
+  p_files jsonb
 )
 returns uuid
 language plpgsql
@@ -49,34 +107,56 @@ set search_path = public
 as $$
 declare
   v_id uuid;
-  v_existing_token text;
+  v_hash text;
+  v_existing text;
+  v_item jsonb;
+  v_name text;
 begin
   if p_edit_token is null or length(p_edit_token) < 20 then
     raise exception 'Invalid edit token';
   end if;
+  if p_files is null or jsonb_typeof(p_files) <> 'array' then
+    raise exception 'Invalid files';
+  end if;
+  if jsonb_array_length(p_files) < 1 or jsonb_array_length(p_files) > 50 then
+    raise exception 'A project needs between 1 and 50 files';
+  end if;
+  if octet_length(p_files::text) > 2000000 then
+    raise exception 'Project is too large (maximum 2 MB)';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p_files) loop
+    v_name := v_item->>'name';
+    if v_name is null
+       or v_name !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$'
+       or coalesce(jsonb_typeof(v_item->'content'), '') <> 'string' then
+      raise exception 'Invalid file entry';
+    end if;
+  end loop;
+
+  if (select count(distinct lower(e->>'name')) from jsonb_array_elements(p_files) e)
+     <> jsonb_array_length(p_files) then
+    raise exception 'Duplicate file names';
+  end if;
+
+  v_hash := public._hash_token(p_edit_token);
 
   if p_share_id is null then
     v_id := gen_random_uuid();
-    insert into public.projects(share_id, title, html, css, js, published, updated_at)
-    values (v_id, left(coalesce(p_title, 'Untitled project'), 80),
-            coalesce(p_html, ''), coalesce(p_css, ''), coalesce(p_js, ''), true, now());
-    insert into public.project_secrets(share_id, edit_token)
-    values (v_id, p_edit_token);
+    insert into public.projects(share_id, title, files, published, updated_at)
+    values (v_id, left(coalesce(nullif(trim(p_title), ''), 'Untitled project'), 80), p_files, true, now());
+    insert into public.project_secrets(share_id, edit_token) values (v_id, v_hash);
     return v_id;
   end if;
 
-  select edit_token into v_existing_token
-  from public.project_secrets where share_id = p_share_id;
-
-  if v_existing_token is null or v_existing_token <> p_edit_token then
+  select edit_token into v_existing from public.project_secrets where share_id = p_share_id;
+  if v_existing is null or v_existing <> v_hash then
     raise exception 'Project not found or edit permission denied';
   end if;
 
   update public.projects
-  set title = left(coalesce(p_title, 'Untitled project'), 80),
-      html = coalesce(p_html, ''),
-      css = coalesce(p_css, ''),
-      js = coalesce(p_js, ''),
+  set title = left(coalesce(nullif(trim(p_title), ''), 'Untitled project'), 80),
+      files = p_files,
       published = true,
       updated_at = now()
   where share_id = p_share_id;
@@ -85,131 +165,131 @@ begin
 end;
 $$;
 
-revoke all on function public.save_project(uuid, text, text, text, text, text) from public;
-grant execute on function public.save_project(uuid, text, text, text, text, text) to anon, authenticated;
-
--- =====================================================================
--- v2: "My Projects" manager (list / open / rename / unpublish / delete)
--- Safe to run again. Ownership = the secret "workspace key" kept in the
--- author's browser (it is used as the project's edit token).
--- =====================================================================
-
--- List every project owned by a workspace key (published AND unpublished).
-create or replace function public.list_my_projects(p_key text)
-returns table(share_id uuid, title text, published boolean, created_at timestamptz, updated_at timestamptz, size_chars integer)
-language sql
-stable
+-- ---------------------------------------------------------------
+-- get_project: read one project (published, or unpublished if you own it)
+-- ---------------------------------------------------------------
+create or replace function public.get_project(
+  p_share_id uuid,
+  p_edit_token text default null
+)
+returns table (title text, files jsonb, published boolean, updated_at timestamptz)
+language plpgsql
 security definer
 set search_path = public
 as $$
-  select p.share_id, p.title, p.published, p.created_at, p.updated_at,
-         (length(p.html) + length(p.css) + length(p.js))::integer
+begin
+  return query
+  select p.title, p.files, p.published, p.updated_at
   from public.projects p
-  join public.project_secrets s on s.share_id = p.share_id
-  where p_key is not null and length(p_key) >= 20 and s.edit_token = p_key
+  where p.share_id = p_share_id
+    and (
+      p.published = true
+      or (
+        p_edit_token is not null
+        and exists (
+          select 1 from public.project_secrets s
+          where s.share_id = p.share_id
+            and s.edit_token = public._hash_token(p_edit_token)
+        )
+      )
+    );
+end;
+$$;
+
+-- ---------------------------------------------------------------
+-- list_my_projects: "My Projects" list. Input: [{"id": "...", "token": "..."}]
+-- Only projects whose token matches are returned.
+-- ---------------------------------------------------------------
+create or replace function public.list_my_projects(p_items jsonb)
+returns table (share_id uuid, title text, published boolean, updated_at timestamptz, file_count int)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    return;
+  end if;
+
+  return query
+  with req as (
+    select
+      case
+        when (i->>'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then (i->>'id')::uuid
+      end as rid,
+      i->>'token' as rtoken
+    from jsonb_array_elements(p_items) i
+    limit 200
+  )
+  select p.share_id, p.title, p.published, p.updated_at, jsonb_array_length(p.files)
+  from req
+  join public.project_secrets s
+    on s.share_id = req.rid and s.edit_token = public._hash_token(req.rtoken)
+  join public.projects p on p.share_id = s.share_id
   order by p.updated_at desc;
+end;
 $$;
 
--- Load a project for editing (works even when it is unpublished).
-create or replace function public.get_project_for_edit(p_share_id uuid, p_key text)
-returns table(title text, html text, css text, js text, published boolean)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select p.title, p.html, p.css, p.js, p.published
-  from public.projects p
-  join public.project_secrets s on s.share_id = p.share_id
-  where p.share_id = p_share_id and p_key is not null and length(p_key) >= 20 and s.edit_token = p_key;
-$$;
-
--- Move older projects (saved with a per-project token) under one workspace key,
--- or merge projects from another device's key.  p_items = [{"id": "...", "token": "..."}]
-create or replace function public.claim_projects(p_key text, p_items jsonb)
-returns integer
+-- ---------------------------------------------------------------
+-- delete_project / set_published
+-- ---------------------------------------------------------------
+create or replace function public.delete_project(p_share_id uuid, p_edit_token text)
+returns boolean
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  v_item jsonb;
-  v_count integer := 0;
-begin
-  if p_key is null or length(p_key) < 20 then
-    raise exception 'Invalid workspace key';
-  end if;
-  for v_item in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
-    begin
-      update public.project_secrets
-      set edit_token = p_key
-      where share_id = (v_item->>'id')::uuid
-        and edit_token = (v_item->>'token')
-        and edit_token <> p_key;
-      if found then v_count := v_count + 1; end if;
-    exception when others then
-      null; -- ignore malformed ids
-    end;
-  end loop;
-  return v_count;
-end;
-$$;
-
-create or replace function public.rename_project(p_share_id uuid, p_key text, p_title text)
-returns boolean
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  update public.projects p
-  set title = left(coalesce(nullif(trim(p_title), ''), 'Untitled project'), 80), updated_at = now()
-  where p.share_id = p_share_id
-    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
-  return found;
-end;
-$$;
-
--- Unpublish = mentor link stops working, but the code is kept. Publish = link works again.
-create or replace function public.set_project_published(p_share_id uuid, p_key text, p_published boolean)
-returns boolean
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  update public.projects p
-  set published = coalesce(p_published, false), updated_at = now()
-  where p.share_id = p_share_id
-    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
-  return found;
-end;
-$$;
-
--- Permanently delete a project (its secret row is removed by ON DELETE CASCADE).
-create or replace function public.delete_project(p_share_id uuid, p_key text)
-returns boolean
-language plpgsql
-security definer
-set search_path = public
-as $$
+  v_count int;
 begin
   delete from public.projects p
   where p.share_id = p_share_id
-    and exists (select 1 from public.project_secrets s where s.share_id = p_share_id and s.edit_token = p_key);
-  return found;
+    and p_edit_token is not null
+    and exists (
+      select 1 from public.project_secrets s
+      where s.share_id = p.share_id
+        and s.edit_token = public._hash_token(p_edit_token)
+    );
+  get diagnostics v_count = row_count;
+  return v_count > 0;
 end;
 $$;
 
-revoke all on function public.list_my_projects(text) from public;
-revoke all on function public.get_project_for_edit(uuid, text) from public;
-revoke all on function public.claim_projects(text, jsonb) from public;
-revoke all on function public.rename_project(uuid, text, text) from public;
-revoke all on function public.set_project_published(uuid, text, boolean) from public;
+create or replace function public.set_published(p_share_id uuid, p_edit_token text, p_published boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count int;
+begin
+  update public.projects p
+  set published = coalesce(p_published, true), updated_at = now()
+  where p.share_id = p_share_id
+    and p_edit_token is not null
+    and exists (
+      select 1 from public.project_secrets s
+      where s.share_id = p.share_id
+        and s.edit_token = public._hash_token(p_edit_token)
+    );
+  get diagnostics v_count = row_count;
+  return v_count > 0;
+end;
+$$;
+
+-- ---------------------------------------------------------------
+-- Permissions
+-- ---------------------------------------------------------------
+revoke all on function public.save_project(uuid, text, text, jsonb) from public;
+revoke all on function public.get_project(uuid, text) from public;
+revoke all on function public.list_my_projects(jsonb) from public;
 revoke all on function public.delete_project(uuid, text) from public;
-grant execute on function public.list_my_projects(text) to anon, authenticated;
-grant execute on function public.get_project_for_edit(uuid, text) to anon, authenticated;
-grant execute on function public.claim_projects(text, jsonb) to anon, authenticated;
-grant execute on function public.rename_project(uuid, text, text) to anon, authenticated;
-grant execute on function public.set_project_published(uuid, text, boolean) to anon, authenticated;
+revoke all on function public.set_published(uuid, text, boolean) from public;
+
+grant execute on function public.save_project(uuid, text, text, jsonb) to anon, authenticated;
+grant execute on function public.get_project(uuid, text) to anon, authenticated;
+grant execute on function public.list_my_projects(jsonb) to anon, authenticated;
 grant execute on function public.delete_project(uuid, text) to anon, authenticated;
+grant execute on function public.set_published(uuid, text, boolean) to anon, authenticated;
