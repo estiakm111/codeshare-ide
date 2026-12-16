@@ -175,12 +175,16 @@ const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Order everywhere: HTML, then CSS, then JavaScript, then other files.
+function rank(name) {
+  if (isHtml(name)) return name === "index.html" ? 0 : 1;
+  if (isCss(name)) return 2;
+  if (/\.m?js$/i.test(name)) return 3;
+  return 4;
+}
+const byRank = (a, b) => rank(a) - rank(b) || a.localeCompare(b);
 function sortedFiles() {
-  return [...files].sort((a, b) => {
-    if (a.name === "index.html") return -1;
-    if (b.name === "index.html") return 1;
-    return a.name.localeCompare(b.name);
-  });
+  return [...files].sort((a, b) => byRank(a.name, b.name));
 }
 function iconFor(name) {
   if (isHtml(name)) return ["html-icon", "5"];
@@ -335,7 +339,7 @@ $("wrapBtn").addEventListener("click", () => { wordWrap = !wordWrap; store.set(W
 function renderTabs() {
   const list = $("tabList");
   list.textContent = "";
-  openTabs.forEach((name) => {
+  [...openTabs].sort(byRank).forEach((name) => {
     const b = el("button", "tab" + (name === active ? " active" : ""));
     const [cls, label] = iconFor(name);
     b.append(el("span", "file-icon " + cls, label), document.createTextNode(name));
@@ -545,7 +549,7 @@ window.addEventListener('error',function(e){send({type:'console',level:'error',t
 window.addEventListener('unhandledrejection',function(e){send({type:'console',level:'error',text:'Unhandled promise: '+fmt(e.reason)})});
 addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&!e.altKey){var k=e.key;if(k==='+'||k==='='){e.preventDefault();send({type:'zoom',dir:1})}else if(k==='-'||k==='_'){e.preventDefault();send({type:'zoom',dir:-1})}else if(k==='0'){e.preventDefault();send({type:'zoom',dir:0})}}},true);
 addEventListener('wheel',function(e){if(e.ctrlKey||e.metaKey){e.preventDefault();send({type:'zoom',dir:e.deltaY<0?1:-1})}},{passive:false});
-document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(!h||h.charAt(0)==='#'||/^(mailto:|tel:|javascript:)/i.test(h))return;if(/^(https?:|\\/\\/)/i.test(h)){a.target='_blank';a.rel='noopener';return}e.preventDefault();send({type:'nav',href:h})},true);
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href');if(!h)return;if(h.charAt(0)==='#'){e.preventDefault();var id=h.slice(1);try{id=decodeURIComponent(id)}catch(x){}if(!id||id==='top'){window.scrollTo({top:0,behavior:'smooth'});return}var t=document.getElementById(id)||document.getElementsByName(id)[0];if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});return}if(/^(mailto:|tel:|javascript:)/i.test(h))return;if(/^(https?:|\\/\\/)/i.test(h)){a.target='_blank';a.rel='noopener';return}e.preventDefault();send({type:'nav',href:h})},true);
 })();<\/script>`;
 
 function defaultPage() {
