@@ -172,3 +172,21 @@ body.readonly .project-title-wrap input{pointer-events:none}
 @media(max-width:1100px){.workspace{grid-template-columns:1fr}.panel{height:clamp(520px,78vh,760px)}}
 @media(max-width:850px){.topbar{height:60px}.mode-badge{display:none}.projectbar{align-items:flex-end}.save-status{display:none}.explorer{width:170px}.top-actions .btn span{display:none}}
 @media(max-width:520px){.app-shell{padding:15px 10px}.topbar{padding:0 12px}.brand{font-size:14px}.btn-primary{padding:9px 10px}.top-actions{gap:5px}.top-actions .btn{padding:9px 10px}.project-title-wrap input{font-size:14px;width:50vw}.project-actions{gap:6px}.workspace{gap:10px}.explorer{width:150px}.bottom-bar{align-items:flex-start;flex-direction:column}.bottom-actions{width:100%;justify-content:flex-end}.share-link-row{flex-direction:column}.share-link-row .btn{width:100%}.site-footer{padding:5px 12px 18px}.dev-card{flex-direction:column;text-align:center;padding:20px 14px}.editor-tools .tool-label{display:none}.tb-select{max-width:110px}}
+
+/* ---------- images in the project ---------- */
+.img-icon{color:#7de0b5;background:#1c4538;font-size:7px}
+.explorer.drag{outline:2px dashed #5c8dff;outline-offset:-4px;background:#101a30}
+.image-view{flex:1;min-height:0;display:flex;flex-direction:column;background:#0e1625}
+.image-stage{flex:1;min-height:0;display:grid;place-items:center;padding:16px;overflow:auto;background:repeating-conic-gradient(#151e2f 0% 25%,#111a29 0% 50%) 0 0/20px 20px}
+.image-stage img{max-width:100%;max-height:100%;object-fit:contain;border-radius:4px;box-shadow:0 8px 30px #0008}
+.image-bar{flex:none;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid #263246;background:#111b2a;font-size:11px;color:#9fb0ca;flex-wrap:wrap}
+.image-actions{display:flex;gap:8px}
+.image-actions .btn{padding:7px 10px;font-size:10px}
+
+/* ---------- share selected files ---------- */
+.fs-files{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px;padding:14px 20px;max-height:34vh;overflow:auto}
+.fs-item{display:flex;align-items:center;gap:7px;background:#0d1626;border:1px solid #243148;border-radius:8px;padding:8px 10px;font-size:12px;color:#c3cee2;cursor:pointer;min-width:0}
+.fs-item:hover{border-color:#3d5686}
+.fs-item input{accent-color:#628fff;flex:none}
+.fs-create{display:flex;align-items:center;gap:12px;padding:0 20px 14px;flex-wrap:wrap}
+.fs-sub{padding:10px 20px 6px;font-size:9px;font-weight:800;letter-spacing:1.3px;color:#7f91ad;border-top:1px solid #202c40}

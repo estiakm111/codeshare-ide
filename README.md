@@ -6,6 +6,8 @@ HTML/CSS/JavaScript playground. You write code, publish it, and send a read-only
 
 ## Features
 - **Code editor (CodeMirror 6):** Tab / Shift+Tab indent, auto-close brackets and tags, autocomplete, multi-cursor, Ctrl+F find & replace, Ctrl+/ comment, Alt+↑/↓ move line, code folding, bracket matching, undo history per file, font size A−/A+, word wrap toggle, line/column display.
+- **Share only some files:** the 🔗 button in the FILES panel creates a separate link (`?s=…`) that shows only the files you tick. The server sends nothing else, so the other files cannot be read through that link. You can stop sharing any time (Stop sharing). The normal project link still shows everything.
+- **Photos & images:** upload png / jpg / gif / webp / ico with ⬆ or drag & drop onto the FILES panel. Big photos are shrunk to 1600 px automatically. Use them as `<img src="photo.jpg">` or `background: url(photo.jpg)`; they are saved inside the project, so the mentor link shows them too.
 - **Multiple files:** file explorer with **add, rename, duplicate, delete, upload from your computer, download as ZIP**. HTML files can link to your CSS/JS files (`<link href="style.css">`, `<script src="script.js">`) and to each other (`<a href="about.html">`).
 - **Browser-like live preview:** zoom in/out (Firefox-style steps 25%–500%), reset (click the %), Ctrl + scroll / Ctrl + `+ − 0`, Fit, device sizes (iPhone, Pixel, iPad, laptop, desktop) with rotate, page selector, reload, Auto-run toggle, full screen, and a **Console** panel that shows `console.log` and JavaScript errors.
 - **My Projects:** every project you publish from this browser is listed — open & edit, copy review link, WhatsApp, unpublish/publish, backup edit link, **delete**.
@@ -45,7 +47,7 @@ Push to GitHub, import the repo in Vercel, use the static-site defaults (no buil
 In **My Projects → Private edit link** copies a link containing your edit key. Anyone with that link can edit or delete the project, so keep it private. On another device, open the link, or paste it into “Edit from another device”.
 
 ## Limits & safety
-- Max 50 files per project, 500 KB per uploaded file, 2 MB per project. File names: letters, numbers, `.`, `-`, `_` (no folders).
+- Max 50 files per project, 500 KB per text file, 1.5 MB per image, about 11 MB per project. File names: letters, numbers, `.`, `-`, `_` (no folders).
 - Anyone with the review link can view a published project. Do not publish passwords or secrets.
 - Edit keys are stored hashed on the server. The project list can no longer be enumerated through the public API (the old version allowed this).
 - Preview runs in a sandboxed iframe (scripts, forms, modals, popups allowed; no access to this site's storage).

@@ -50,13 +50,14 @@
               <span>FILES</span>
               <div class="explorer-tools">
                 <button id="newFileBtn" class="icon-btn explorer-edit" title="New file">＋</button>
-                <button id="uploadBtn" class="icon-btn explorer-edit" title="Upload files from your computer">⬆</button>
+                <button id="uploadBtn" class="icon-btn explorer-edit" title="Upload photos / files from your computer (or drag &amp; drop here)">⬆</button>
+                <button id="shareFilesBtn" class="icon-btn explorer-edit" title="Share only the files you choose (separate link)">🔗</button>
                 <button id="zipBtn" class="icon-btn" title="Download project as ZIP">⬇</button>
               </div>
             </div>
             <ul id="fileList" class="file-list"></ul>
-            <div class="explorer-foot">Files are saved inside the project when you press <b>Publish</b>. Use <b>＋</b> to add, hover a file to rename / copy / delete.</div>
-            <input id="uploadInput" type="file" multiple hidden accept=".html,.htm,.css,.js,.mjs,.json,.txt,.md,.svg" />
+            <div class="explorer-foot">Add photos with <b>⬆</b> (or drag &amp; drop). Use them in HTML as <b>&lt;img src="photo.jpg"&gt;</b>. Everything is saved when you press <b>Publish</b>.</div>
+            <input id="uploadInput" type="file" multiple hidden accept=".html,.htm,.css,.js,.mjs,.json,.txt,.md,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,image/*" />
           </aside>
           <div class="editor-main">
             <nav class="tabs" aria-label="Open files">
@@ -64,6 +65,16 @@
               <div id="tabList" class="tab-list"></div>
             </nav>
             <div id="editor" class="editor-host"></div>
+            <div id="imageView" class="image-view hidden">
+              <div class="image-stage"><img id="imageEl" alt="Uploaded image preview" /></div>
+              <div class="image-bar">
+                <span id="imageInfo"></span>
+                <div class="image-actions">
+                  <button id="imgCopy" class="btn btn-quiet">Copy &lt;img&gt; tag</button>
+                  <button id="imgDownload" class="btn btn-quiet">Download</button>
+                </div>
+              </div>
+            </div>
             <div class="editor-footer"><span id="cursorInfo">HTML · Ready</span><span>Spaces: 2 · UTF-8 · CodeMirror 6</span></div>
           </div>
         </div>
@@ -127,7 +138,7 @@
     <section id="sharePanel" class="share-panel hidden">
       <div class="share-panel-head"><div><strong>Project link is ready</strong><p>Send this link to your mentor on WhatsApp.</p></div><button id="closeShare" class="icon-btn" aria-label="Close">×</button></div>
       <div class="share-link-row"><input id="shareUrl" readonly /><button id="copyLinkBtn" class="btn btn-primary">Copy link</button></div>
-      <p class="share-note">Your mentor can view the code and live output. The shared review link is read-only. Manage, edit or delete your projects any time from <b>My Projects</b>.</p>
+      <p class="share-note">This link shows <b>all files</b> of the project (read-only). To let someone see only one or a few files, use the <b>🔗</b> button in the FILES panel. Manage, edit or delete your projects any time from <b>My Projects</b>.</p>
       <a id="whatsappLink" class="whatsapp-link" target="_blank" rel="noopener">Open WhatsApp ↗</a>
     </section>
 
@@ -159,6 +170,20 @@
         <div class="share-link-row"><input id="importInput" placeholder="https://…/?p=…&edit=1#key=…" /><button id="importBtn" class="btn btn-quiet">Add</button></div>
         <p class="share-note">Stored on the server (Supabase, <code>projects</code> table via secure functions). The edit key stays in this browser — use “Private edit link” to back it up.</p>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ SHARE SELECTED FILES ============ -->
+  <div id="fsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="fsTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div><strong id="fsTitle">Share selected files</strong><p>Tick the files to include. The link shows <b>only</b> these files — the person cannot open any other file of this project. Tick the CSS / JS / images an HTML page needs, otherwise it looks unstyled.</p></div>
+        <button id="fsClose" class="icon-btn" aria-label="Close">×</button>
+      </div>
+      <div id="fsFiles" class="fs-files"></div>
+      <div class="fs-create"><button id="fsCreate" class="btn btn-primary">＋ Create link</button><span class="tool-label">The link is live: when you publish changes, it shows the latest version of the chosen files.</span></div>
+      <div class="fs-sub">LINKS YOU CREATED</div>
+      <div id="fsList" class="dash-list"></div>
     </div>
   </div>
 

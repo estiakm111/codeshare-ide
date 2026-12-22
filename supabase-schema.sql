@@ -72,7 +72,7 @@ begin
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
-      and p.proname in ('save_project','get_project','list_my_projects','delete_project','set_published','_hash_token')
+      and p.proname in ('save_project','get_project','list_my_projects','delete_project','set_published','_hash_token','create_file_share','get_shared_files','list_file_shares','delete_file_share')
   loop
     execute 'drop function if exists ' || r.sig || ' cascade';
   end loop;
@@ -121,8 +121,8 @@ begin
   if jsonb_array_length(p_files) < 1 or jsonb_array_length(p_files) > 50 then
     raise exception 'A project needs between 1 and 50 files';
   end if;
-  if octet_length(p_files::text) > 2000000 then
-    raise exception 'Project is too large (maximum 2 MB)';
+  if octet_length(p_files::text) > 12000000 then
+    raise exception 'Project is too large (maximum 12 MB)';
   end if;
 
   for v_item in select * from jsonb_array_elements(p_files) loop
@@ -293,3 +293,137 @@ grant execute on function public.get_project(uuid, text) to anon, authenticated;
 grant execute on function public.list_my_projects(jsonb) to anon, authenticated;
 grant execute on function public.delete_project(uuid, text) to anon, authenticated;
 grant execute on function public.set_published(uuid, text, boolean) to anon, authenticated;
+
+-- ---------------------------------------------------------------
+-- File links: share ONLY chosen files of a project.
+-- Each link has its own random id. The server returns just the chosen
+-- files, so the other files of the project cannot be read through it.
+-- ---------------------------------------------------------------
+create table if not exists public.project_shares (
+  share_id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(share_id) on delete cascade,
+  file_names jsonb not null,
+  created_at timestamptz not null default now()
+);
+alter table public.project_shares enable row level security;
+revoke all on public.project_shares from anon, authenticated;
+
+create or replace function public.create_file_share(
+  p_project_id uuid,
+  p_edit_token text,
+  p_file_names jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_names jsonb;
+begin
+  if p_edit_token is null or not exists (
+    select 1 from public.project_secrets s
+    where s.share_id = p_project_id and s.edit_token = public._hash_token(p_edit_token)
+  ) then
+    raise exception 'Project not found or edit permission denied';
+  end if;
+
+  if p_file_names is null or jsonb_typeof(p_file_names) <> 'array'
+     or jsonb_array_length(p_file_names) < 1 or jsonb_array_length(p_file_names) > 50 then
+    raise exception 'Choose at least one file';
+  end if;
+
+  -- keep only names that really exist in the project
+  select coalesce(jsonb_agg(distinct n), '[]'::jsonb) into v_names
+  from jsonb_array_elements_text(p_file_names) n
+  where n in (
+    select e->>'name' from public.projects p, jsonb_array_elements(p.files) e
+    where p.share_id = p_project_id
+  );
+
+  if jsonb_array_length(v_names) < 1 then
+    raise exception 'Chosen files were not found. Publish the project first.';
+  end if;
+
+  if (select count(*) from public.project_shares where project_id = p_project_id) >= 100 then
+    raise exception 'Too many file links for this project. Delete some first.';
+  end if;
+
+  insert into public.project_shares(project_id, file_names)
+  values (p_project_id, v_names)
+  returning share_id into v_id;
+  return v_id;
+end;
+$$;
+
+create or replace function public.get_shared_files(p_share_id uuid)
+returns table (title text, files jsonb, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  return query
+  select p.title,
+         coalesce((
+           select jsonb_agg(e)
+           from jsonb_array_elements(p.files) e
+           where (e->>'name') in (select jsonb_array_elements_text(s.file_names))
+         ), '[]'::jsonb),
+         p.updated_at
+  from public.project_shares s
+  join public.projects p on p.share_id = s.project_id
+  where s.share_id = p_share_id and p.published = true;
+end;
+$$;
+
+create or replace function public.list_file_shares(p_project_id uuid, p_edit_token text)
+returns table (share_id uuid, file_names jsonb, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  return query
+  select s.share_id, s.file_names, s.created_at
+  from public.project_shares s
+  where s.project_id = p_project_id
+    and p_edit_token is not null
+    and exists (
+      select 1 from public.project_secrets k
+      where k.share_id = p_project_id and k.edit_token = public._hash_token(p_edit_token)
+    )
+  order by s.created_at desc;
+end;
+$$;
+
+create or replace function public.delete_file_share(p_share_id uuid, p_edit_token text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count int;
+begin
+  delete from public.project_shares s
+  where s.share_id = p_share_id
+    and p_edit_token is not null
+    and exists (
+      select 1 from public.project_secrets k
+      where k.share_id = s.project_id and k.edit_token = public._hash_token(p_edit_token)
+    );
+  get diagnostics v_count = row_count;
+  return v_count > 0;
+end;
+$$;
+
+revoke all on function public.create_file_share(uuid, text, jsonb) from public;
+revoke all on function public.get_shared_files(uuid) from public;
+revoke all on function public.list_file_shares(uuid, text) from public;
+revoke all on function public.delete_file_share(uuid, text) from public;
+grant execute on function public.create_file_share(uuid, text, jsonb) to anon, authenticated;
+grant execute on function public.get_shared_files(uuid) to anon, authenticated;
+grant execute on function public.list_file_shares(uuid, text) to anon, authenticated;
+grant execute on function public.delete_file_share(uuid, text) to anon, authenticated;

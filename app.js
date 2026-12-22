@@ -18,7 +18,10 @@ const params = new URLSearchParams(location.search);
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
-const ALLOWED_EXT = /\.(html?|css|m?js|json|txt|md|svg)$/i;
+const ALLOWED_EXT = /\.(html?|css|m?js|json|txt|md|svg|png|jpe?g|gif|webp|ico)$/i;
+const IMAGE_RE = /\.(png|jpe?g|gif|webp|ico)$/i;
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+const MAX_TOTAL = 11.5 * 1024 * 1024;
 const MAX_FILE_BYTES = 500 * 1024;
 const MAX_FILES = 50;
 const configured = SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
@@ -110,6 +113,8 @@ let isPublished = false;
 
 const requested = params.get("p");
 let projectId = requested && UUID_RE.test(requested) ? requested : null;
+const sharedRaw = params.get("s");   // ?s=… is a link to selected files only
+const sharedId = sharedRaw && UUID_RE.test(sharedRaw) ? sharedRaw : null;
 
 // A private edit link (…#key=TOKEN) adds the token to this browser.
 const hashKey = hashParams.get("key");
@@ -119,7 +124,7 @@ if (projectId && hashKey && hashKey.length >= 20) {
   params.set("edit", "1");
 }
 let editToken = projectId ? getToken(projectId) : null;
-let readOnly = Boolean(requested && !(params.get("edit") === "1" && editToken));
+let readOnly = Boolean(sharedRaw || (requested && !(params.get("edit") === "1" && editToken)));
 
 const titleInput = $("projectTitle");
 const saveStatus = $("saveStatus");
@@ -169,6 +174,7 @@ function setMessage(msg) { $("bottomMessage").textContent = msg; }
 function setSaveStatus(text) { saveStatus.textContent = text; }
 const isHtml = (n) => /\.html?$/i.test(n);
 const isCss = (n) => /\.css$/i.test(n);
+const isImage = (n) => IMAGE_RE.test(n);
 const extOf = (n) => (n.match(/\.[^.]+$/) || [""])[0].toLowerCase();
 const getFile = (n) => files.find((f) => f.name === n);
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -180,6 +186,7 @@ function rank(name) {
   if (isHtml(name)) return name === "index.html" ? 0 : 1;
   if (isCss(name)) return 2;
   if (/\.m?js$/i.test(name)) return 3;
+  if (isImage(name)) return 5;
   return 4;
 }
 const byRank = (a, b) => rank(a) - rank(b) || a.localeCompare(b);
@@ -190,6 +197,7 @@ function iconFor(name) {
   if (isHtml(name)) return ["html-icon", "5"];
   if (isCss(name)) return ["css-icon", "3"];
   if (/\.m?js$/i.test(name)) return ["js-icon", "JS"];
+  if (isImage(name)) return ["img-icon", "IMG"];
   if (/\.json$/i.test(name)) return ["js-icon", "{}"];
   return ["oth-icon", "•"];
 }
@@ -292,9 +300,11 @@ function updateCursorInfo(state) {
 
 function showFile(name, force = false) {
   if (!view || !getFile(name)) return;
-  if (!force && active && getFile(active)) states.set(active, view.state);
+  if (!force && active && getFile(active) && !isImage(active)) states.set(active, view.state);
   active = name;
   if (force) states.delete(name);
+  if (isImage(name)) { showImage(getFile(name)); renderTabs(); renderFiles(); return; }
+  hideImage();
   let st = states.get(name);
   if (!st) {
     st = makeState(getFile(name));
@@ -308,10 +318,39 @@ function showFile(name, force = false) {
   if (!readOnly) view.focus();
 }
 
+function dataSize(f) {
+  const b = dataBytes(f.content);
+  return b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+}
+function showImage(f) {
+  editorHost.classList.add("hidden");
+  $("imageView").classList.remove("hidden");
+  const img = $("imageEl");
+  img.onload = () => { $("imageInfo").textContent = `${f.name} · ${img.naturalWidth}×${img.naturalHeight} px · ${dataSize(f)}`; };
+  img.src = f.content;
+  $("imageInfo").textContent = `${f.name} · ${dataSize(f)}`;
+  $("cursorInfo").textContent = `Image · ${readOnly ? "Read only" : "Preview"}`;
+}
+function hideImage() {
+  editorHost.classList.remove("hidden");
+  $("imageView").classList.add("hidden");
+}
+$("imgCopy").addEventListener("click", async () => {
+  if (!active) return;
+  setMessage((await copyText(`<img src="${active}" alt="">`)) ? `Copied <img src="${active}" alt=""> — paste it into your HTML.` : "Clipboard access unavailable in this browser.");
+});
+$("imgDownload").addEventListener("click", () => {
+  const f = getFile(active);
+  if (!f) return;
+  const a = document.createElement("a");
+  a.href = f.content; a.download = f.name;
+  document.body.append(a); a.click(); a.remove();
+});
+
 function setFiles(newFiles) {
   files = newFiles.map((f) => ({ name: f.name, content: f.content }));
   states.clear();
-  const first = files.find((f) => f.name === "index.html") || files[0];
+  const first = files.find((f) => f.name === "index.html") || files.find((f) => !isImage(f.name)) || files[0];
   openTabs = [first.name];
   active = null;
   previewPage = defaultPage();
@@ -460,6 +499,15 @@ function renameFile(oldName) {
     }
     re.lastIndex = 0;
   });
+  const reCss = new RegExp(`(url\\(\\s*["']?(?:\\./)?)${escRe(oldName)}(?=["']?\\s*\\))`, "gi");
+  files.forEach((h) => {
+    if ((isCss(h.name) || isHtml(h.name)) && reCss.test(h.content)) {
+      reCss.lastIndex = 0;
+      h.content = h.content.replace(reCss, `$1${input}`);
+      states.delete(h.name);
+    }
+    reCss.lastIndex = 0;
+  });
   const keep = active === oldName ? input : active;
   active = null;
   showFile(keep, true);
@@ -488,40 +536,111 @@ function deleteFile(name) {
 
 $("newFileBtn").addEventListener("click", newFile);
 $("uploadBtn").addEventListener("click", () => $("uploadInput").click());
-$("uploadInput").addEventListener("change", async (e) => {
-  const picked = [...e.target.files];
-  e.target.value = "";
+function cleanName(name) {
+  const ext = extOf(name);
+  let base = name.slice(0, name.length - ext.length)
+    .normalize("NFKD").replace(/[^\x00-\x7F]/g, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .slice(-50).replace(/^[-._]+/, "");
+  if (!base) base = `file-${Date.now() % 100000}`;
+  return base + ext;
+}
+function readAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+function loadImageEl(url) {
+  return new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error("decode"));
+    i.src = url;
+  });
+}
+const dataBytes = (url) => Math.round((url.length - url.indexOf(",") - 1) * 0.75);
+
+// Large photos are scaled down (max 1600 px) so the project stays small.
+async function prepareImage(file) {
+  const ext = extOf(file.name);
+  let url = await readAsDataURL(file);
+  if (ext === ".gif" || ext === ".ico" || dataBytes(url) <= 400 * 1024) return url;
+  try {
+    const img = await loadImageEl(url);
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+    const out = c.toDataURL(mime, 0.85);
+    if (out.startsWith("data:" + mime) && out.length < url.length) url = out;
+  } catch { /* keep the original */ }
+  return url;
+}
+const totalSize = () => files.reduce((s, f) => s + f.content.length, 0);
+
+async function addUploaded(picked) {
   if (readOnly || !picked.length) return;
   let added = 0;
   for (const file of picked) {
-    const name = file.name;
-    if (!NAME_RE.test(name) || !ALLOWED_EXT.test(name)) { alert(`Skipped “${name}”: unsupported name or type.`); continue; }
-    if (file.size > MAX_FILE_BYTES) { alert(`Skipped “${name}”: larger than 500 KB.`); continue; }
-    const text = await file.text();
+    let name = file.name;
+    if (!NAME_RE.test(name)) name = cleanName(name);
+    if (!NAME_RE.test(name) || !ALLOWED_EXT.test(name)) { alert(`Skipped “${file.name}”: unsupported file type.\nAllowed: html, css, js, json, txt, md, svg, png, jpg, gif, webp, ico.`); continue; }
+    const image = isImage(name);
+    if (image ? file.size > 15 * 1024 * 1024 : file.size > MAX_FILE_BYTES) { alert(`Skipped “${file.name}”: too large (${image ? "15 MB" : "500 KB"} limit).`); continue; }
+    let content;
+    try { content = image ? await prepareImage(file) : await file.text(); }
+    catch { alert(`Could not read “${file.name}”.`); continue; }
+    if (image && dataBytes(content) > MAX_IMAGE_BYTES) { alert(`Skipped “${file.name}”: still larger than 1.5 MB after shrinking. Please use a smaller image.`); continue; }
     const existing = files.find((f) => sameName(f.name, name));
+    const delta = content.length - (existing ? existing.content.length : 0);
+    if (totalSize() + delta > MAX_TOTAL) { alert("The project is too large (about 11 MB limit). Remove some files or use smaller images."); continue; }
     if (existing) {
       if (!confirm(`“${existing.name}” already exists. Replace it?`)) continue;
-      existing.content = text;
+      existing.content = content;
       states.delete(existing.name);
       if (active === existing.name) { const keep = active; active = null; showFile(keep, true); }
     } else {
       if (files.length >= MAX_FILES) { alert(`A project can have at most ${MAX_FILES} files.`); break; }
-      files.push({ name, content: text });
-      if (!openTabs.includes(name)) openTabs.push(name);
+      files.push({ name, content });
+      if (!image && !openTabs.includes(name)) openTabs.push(name);
     }
     added++;
   }
   if (added) {
     renderFiles(); renderTabs(); renderPageSelect(); markDirty(); updatePreview();
-    setMessage(`${added} file(s) added from your computer.`);
+    setMessage(`${added} file(s) added. Use them in HTML like <img src="photo.jpg"> — then Publish to save online.`);
   }
+}
+$("uploadInput").addEventListener("change", async (e) => {
+  const picked = [...e.target.files];
+  e.target.value = "";
+  await addUploaded(picked);
 });
+// drag & drop files onto the file list
+const explorerEl = $("explorer");
+["dragenter", "dragover"].forEach((t) => explorerEl.addEventListener(t, (e) => {
+  if (readOnly || !e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault();
+  explorerEl.classList.add("drag");
+}));
+["dragleave", "drop"].forEach((t) => explorerEl.addEventListener(t, () => explorerEl.classList.remove("drag")));
+explorerEl.addEventListener("drop", (e) => {
+  if (readOnly || !e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  addUploaded([...e.dataTransfer.files]);
+});
+
 $("zipBtn").addEventListener("click", async () => {
   setMessage("Preparing ZIP…");
   try {
     const JSZip = (await import("https://esm.sh/jszip@3.10.1")).default;
     const zip = new JSZip();
-    files.forEach((f) => zip.file(f.name, f.content));
+    files.forEach((f) => (isImage(f.name) ? zip.file(f.name, f.content.slice(f.content.indexOf(",") + 1), { base64: true }) : zip.file(f.name, f.content)));
     const blob = await zip.generateAsync({ type: "blob" });
     const a = document.createElement("a");
     const slug = (titleInput.value || "project").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
@@ -564,8 +683,26 @@ function currentPage() {
   return p || null;
 }
 function findByHref(href) {
-  const clean = decodeURI(href.split("#")[0].split("?")[0]).replace(/^(\.\/|\/)+/, "");
+  let clean = href.split("#")[0].split("?")[0];
+  try { clean = decodeURI(clean); } catch { /* keep as is */ }
+  clean = clean.replace(/^(\.\/|\/)+/, "");
   return files.find((f) => f.name === clean) || files.find((f) => sameName(f.name, clean));
+}
+function assetUrl(href) {
+  const h = href.trim();
+  if (!h || /^(data:|https?:|\/\/|#|blob:)/i.test(h)) return null;
+  const f = findByHref(h);
+  if (!f) return null;
+  if (isImage(f.name)) return f.content;
+  if (/\.svg$/i.test(f.name)) return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(f.content).replace(/['()]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return null;
+}
+// images stored in the project replace their file names (src="photo.jpg", url(photo.jpg), icons)
+function resolveAssets(doc) {
+  doc = doc.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, q, p) => { const u = assetUrl(p); return u ? `url(${u})` : all; });
+  doc = doc.replace(/(\b(?:src|poster|data-src)\s*=\s*)(["'])([^"']+)\2/gi, (all, pre, q, p) => { const u = assetUrl(p); return u ? `${pre}${q}${u}${q}` : all; });
+  doc = doc.replace(/(<link\b[^>]*?\bhref\s*=\s*)(["'])([^"']+)\2/gi, (all, pre, q, p) => { const u = assetUrl(p); return u ? `${pre}${q}${u}${q}` : all; });
+  return doc;
 }
 const safeStyle = (s) => s.replace(/<\/(style)/gi, "<\\/$1");
 const safeScript = (s) => s.replace(/<\/(script)/gi, "<\\/$1");
@@ -610,6 +747,7 @@ function buildDoc() {
       doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, tag + "</body>") : doc + tag;
     }
   }
+  doc = resolveAssets(doc);
   // inject console / zoom / navigation bridge first
   if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + RUNTIME);
   else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, (m) => m + "<head>" + RUNTIME + "</head>");
@@ -769,6 +907,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     $("previewPanel").classList.remove("pseudo-full");
     closeDashboard();
+    closeFileShare();
   }
 });
 
@@ -801,7 +940,7 @@ function setReadOnlyMode(on) {
   readOnly = on;
   document.body.classList.toggle("readonly", on);
   const published = Boolean(projectId);
-  $("modeBadge").textContent = on ? (published ? "Mentor review · Read only" : "Read only") : (projectId ? "Editing published project" : "Your workspace");
+  $("modeBadge").textContent = on ? (published ? "Mentor review · Read only" : sharedRaw ? "Shared file · Read only" : "Read only") : (projectId ? "Editing published project" : "Your workspace");
   $("modeBadge").classList.toggle("readonly-note", on);
   $("editorMode").textContent = on ? "Read only" : "Editable";
   $("shareBtn").classList.toggle("hidden", on);
@@ -852,6 +991,7 @@ async function publishProject() {
   }
   if (view && getFile(active)) getFile(active).content = view.state.doc.toString();
   const title = titleInput.value.trim() || "Untitled project";
+  if (totalSize() > MAX_TOTAL) { alert("The project is too large to publish (about 11 MB limit). Remove some files or use smaller images."); return; }
   setSaveStatus("Publishing…");
   $("shareBtn").disabled = true;
   const token = editToken || (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
@@ -896,8 +1036,9 @@ titleInput.addEventListener("input", () => { if (!readOnly) markDirty(); });
 
 $("copyBtn").addEventListener("click", async () => {
   if (view && getFile(active)) getFile(active).content = view.state.doc.toString();
-  const bundle = files.map((f) => `/* ===== ${f.name} ===== */\n${f.content}`).join("\n\n");
-  setMessage((await copyText(bundle)) ? `All ${files.length} files copied.` : "Clipboard access unavailable in this browser.");
+  const textFiles = files.filter((f) => !isImage(f.name));
+  const bundle = textFiles.map((f) => `/* ===== ${f.name} ===== */\n${f.content}`).join("\n\n");
+  setMessage((await copyText(bundle)) ? `All ${textFiles.length} text files copied.` : "Clipboard access unavailable in this browser.");
 });
 $("resetBtn").addEventListener("click", () => {
   if (!confirm("Reset ALL files to the starter example? Your current files will be replaced.")) return;
@@ -1035,7 +1176,148 @@ $("importBtn").addEventListener("click", () => {
 applyEditorPrefs();
 layoutPreview();
 
-if (requested) {
+
+/* =====================================================================
+   File links: share only the files you choose
+   ===================================================================== */
+function closeFileShare() { $("fsModal").classList.add("hidden"); }
+$("fsClose").addEventListener("click", closeFileShare);
+$("fsModal").addEventListener("mousedown", (e) => { if (e.target === $("fsModal")) closeFileShare(); });
+$("shareFilesBtn").addEventListener("click", openFileShare);
+
+// files that an html/css file needs (css, js, images …), followed transitively
+function allDeps(name) {
+  const out = new Set();
+  const walk = (n) => {
+    const f = getFile(n);
+    if (!f || !(isHtml(n) || isCss(n))) return;
+    const re = /(?:href|src|poster)\s*=\s*["']([^"']+)["']|url\(\s*["']?([^"')]+)["']?\s*\)/gi;
+    let m;
+    while ((m = re.exec(f.content))) {
+      const t = findByHref(String(m[1] || m[2]).trim());
+      if (t && t.name !== name && !isHtml(t.name) && !out.has(t.name)) { out.add(t.name); walk(t.name); }
+    }
+  };
+  walk(name);
+  return out;
+}
+function fsInputs() { return [...$("fsFiles").querySelectorAll("input")]; }
+function renderFsFiles(preselect) {
+  const box = $("fsFiles");
+  box.textContent = "";
+  sortedFiles().forEach((f) => {
+    const lab = el("label", "fs-item");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = f.name;
+    cb.checked = preselect.has(f.name);
+    const [cls, label] = iconFor(f.name);
+    lab.append(cb, el("span", "file-icon " + cls, label), el("span", "fname", f.name));
+    cb.addEventListener("change", () => {
+      if (!cb.checked || !(isHtml(f.name) || isCss(f.name))) return;
+      const deps = allDeps(f.name);
+      fsInputs().forEach((i) => { if (deps.has(i.value)) i.checked = true; });
+    });
+    box.append(lab);
+  });
+}
+async function openFileShare() {
+  if (readOnly) return;
+  if (!supabase) { alert("Online sharing needs Supabase setup first. Open README.md."); return; }
+  if (!projectId || !editToken) {
+    if (!confirm("A file link needs the project to be saved online first. Publish it now?")) return;
+    await publishProject();
+  } else if (dirty && confirm("You have unsaved changes. Publish them first so the link shows the latest files?")) {
+    await publishProject();
+  }
+  if (!projectId || !editToken) return;
+  const pre = new Set();
+  if (active && getFile(active)) { pre.add(active); allDeps(active).forEach((n) => pre.add(n)); }
+  renderFsFiles(pre);
+  $("fsModal").classList.remove("hidden");
+  loadFileShares();
+}
+async function loadFileShares() {
+  const list = $("fsList");
+  list.textContent = "";
+  list.append(el("div", "dash-msg", "Loading…"));
+  const { data, error } = await supabase.rpc("list_file_shares", { p_project_id: projectId, p_edit_token: editToken });
+  list.textContent = "";
+  if (error) { list.append(el("div", "dash-msg", friendlyError(error))); return; }
+  if (!data || !data.length) { list.append(el("div", "dash-msg", "No file links yet. Tick the files above and press “Create link”.")); return; }
+  data.forEach((r) => {
+    const url = `${location.origin}${location.pathname}?s=${r.share_id}`;
+    const item = el("div", "proj-item");
+    const main = el("div", "proj-main");
+    main.append(el("div", "proj-title", (r.file_names || []).join(", ")),
+      el("div", "proj-meta", `Created ${new Date(r.created_at).toLocaleString()} · shows only these files`));
+    const act = el("div", "proj-actions");
+    const mk = (label, cls, fn) => { const b = el("button", "btn " + cls, label); b.addEventListener("click", fn); return b; };
+    act.append(
+      mk("Copy link", "btn-primary", async (e) => {
+        const ok = await copyText(url);
+        e.target.textContent = ok ? "Copied!" : "Copy failed";
+        setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
+      }),
+      mk("WhatsApp", "btn-quiet", () => window.open(`https://wa.me/?text=${encodeURIComponent("Please review: " + url)}`, "_blank", "noopener")),
+      mk("🗑 Stop sharing", "btn-danger", async () => {
+        if (!confirm("Stop sharing? This link will stop working immediately.")) return;
+        const { data: ok, error: err } = await supabase.rpc("delete_file_share", { p_share_id: r.share_id, p_edit_token: editToken });
+        if (err || !ok) { alert("Could not delete: " + (err ? friendlyError(err) : "permission denied")); return; }
+        loadFileShares();
+      })
+    );
+    item.append(main, act);
+    list.append(item);
+  });
+}
+$("fsCreate").addEventListener("click", async () => {
+  const names = fsInputs().filter((i) => i.checked).map((i) => i.value);
+  if (!names.length) { alert("Tick at least one file to share."); return; }
+  const btn = $("fsCreate");
+  btn.disabled = true;
+  const { error } = await supabase.rpc("create_file_share", { p_project_id: projectId, p_edit_token: editToken, p_file_names: names });
+  btn.disabled = false;
+  if (error) { alert("Could not create the link: " + friendlyError(error)); return; }
+  loadFileShares();
+});
+
+async function loadSharedFiles(id) {
+  if (!supabase) {
+    setMessage("Supabase is not configured. Add your project URL and anon key in config.js.");
+    setSaveStatus("Setup required");
+    return;
+  }
+  setMessage("Loading shared file…");
+  const { data, error } = await supabase.rpc("get_shared_files", { p_share_id: id });
+  const row = Array.isArray(data) ? data[0] : data;
+  const loaded = row && Array.isArray(row.files)
+    ? row.files.filter((f) => f && NAME_RE.test(String(f.name)) && typeof f.content === "string")
+    : [];
+  if (error || !row || !loaded.length) {
+    setMessage(error ? friendlyError(error) : "This link is not available. It may have been stopped by the owner.");
+    setSaveStatus("Not found");
+    return;
+  }
+  titleInput.value = row.title || "Shared files";
+  document.title = `${titleInput.value} — CodeShare IDE`;
+  setFiles(loaded);
+  dirty = false;
+  setSaveStatus("Shared file link");
+  setMessage(`You can only see the ${loaded.length === 1 ? "file" : loaded.length + " files"} the owner shared. The code is read-only; the preview is runnable.`);
+}
+
+if (sharedRaw) {
+  setReadOnlyMode(true);
+  setFiles([{ name: "index.html", content: "<!-- Loading… -->" }]);
+  dirty = false;
+  if (!sharedId) {
+    setMessage("This file link is not valid. Check that the full link was copied.");
+    setSaveStatus("Not found");
+  } else {
+    loadSharedFiles(sharedId);
+  }
+} else if (requested) {
   setReadOnlyMode(readOnly);
   setFiles([{ name: "index.html", content: "<!-- Loading project… -->" }]);
   dirty = false;
